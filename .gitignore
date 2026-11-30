@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+tools/test-src/scan-page.png
+tests/file-mode-fixtures.js
+
+# 本機開發設定（含電腦上的路徑，不放進版本庫）
+.claude/

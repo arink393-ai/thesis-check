@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>file:// 自我測試</title></head>
+<body><pre id="out">running</pre>
+<script src="../js/zip.js"></script>
+<script src="../js/textutil.js"></script>
+<script src="../js/phrases.js"></script>
+<script src="../js/citations.js"></script>
+<script src="../js/structure.js"></script>
+<script src="../js/extract.js"></script>
+<script src="../js/matcher.js"></script>
+<script src="../js/report.js"></script>
+<script src="../js/diff.js"></script>
+<script src="../js/rewrite.js"></script>
+<script src="../js/docxfix.js"></script>
+<script src="../js/docxwriter.js"></script>
+<script src="../js/apa.js"></script>
+<script src="file-mode-fixtures.js"></script>
+<script>
+(async () => {
+  const out = ['protocol=' + location.protocol];
+  TCC.extract.setBaseUrl('../');
+  const toFile = (b64, name) => {
+    const bin = atob(b64); const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return { name, type: '', arrayBuffer: async () => u.buffer };
+  };
+  try {
+    const legacy = await TCC.extract.extractFile(toFile(FIXTURES.legacy, 'legacy-cmap.pdf'), 'source');
+    out.push('LEGACY ' + legacy.status + ' ' + legacy.paragraphs.map(p => p.text).join(' | '));
+    out.push('CMAPS ' + Object.keys(window.TCC_CMAPS || {}).join(','));
+    out.push('FAKEWORKER ' + (typeof window.pdfjsWorker));
+    const draft = await TCC.extract.extractFile(toFile(FIXTURES.draft, 'draft.docx'), 'draft');
+    out.push('DOCX ' + draft.status + ' paras=' + draft.paragraphs.length + ' pageMode=' + draft.pageMode);
+    const s1 = await TCC.extract.extractFile(toFile(FIXTURES.s1, '林志明_2019.pdf'), 'source');
+    s1.sourceKey = TCC.citations.keyFromReferences(s1.paragraphs.slice(0, 8).map(p => p.text).join('\n'), draft.refEntries);
+    out.push('S1 ' + s1.status + ' paras=' + s1.paragraphs.length + ' printed=' + s1.meta.printed + ' key=' + (s1.sourceKey && s1.sourceKey.display));
+    const res = await TCC.matcher.run(draft, [s1], {});
+    out.push('RUN ratio=' + res.ratio.pct.toFixed(1) + ' items=' + res.items.length);
+    // APA 檢查與修正版匯出（瀏覽器原生 CompressionStream）
+    const c = await TCC.extract.extractFile(toFile(FIXTURES.apa, 'apa.docx'), 'draft');
+    const r = TCC.apa.check(c, {});
+    const auto = r.issues.filter(x => x.mode === 'auto');
+    const ex = await TCC.docxwriter.exportDocx(c, new Map(), { fixes: auto.map(x => ({ id: x.id, fix: x.fix })) });
+    const failed = [...ex.outcome.values()].filter(o => !o.ok).length;
+    const c2 = await TCC.extract.extractFile({ name: 'apa2.docx', type: '', arrayBuffer: async () => ex.bytes.buffer.slice(ex.bytes.byteOffset, ex.bytes.byteOffset + ex.bytes.length) }, 'draft');
+    const r2 = TCC.apa.check(c2, {});
+    out.push('APA issues=' + r.issues.length + ' auto=' + auto.length + ' failed=' + failed + ' afterAuto=' + r2.issues.filter(x => x.mode === 'auto').length + ' paras=' + c.paragraphs.length + '/' + c2.paragraphs.length);
+  } catch (e) {
+    out.push('ERR ' + (e && e.stack || e));
+  }
+  document.getElementById('out').textContent = out.join('\n');
+  document.title = 'done';
+})();
+</script>
+</body></html>

@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>論文文本比對與引註檢查</title>
+<meta name="description" content="在瀏覽器本機逐段核對論文草稿與參考文獻：逐字重合、局部改寫、引註與直接引語檢查。結果僅供人工審閱，不是抄襲判定。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23205f7a'/%3E%3Cpath d='M8 9h9M8 14h12M8 19h7' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='21' r='4.5' fill='none' stroke='%23f2c14e' stroke-width='2.4'/%3E%3Cpath d='M25.3 24.3l2.7 2.7' stroke='%23f2c14e' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到主要內容</a>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M8 9h9M8 14h12M8 19h7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="22" cy="21" r="4.5" fill="none" stroke="#f2c14e" stroke-width="2.4"/><path d="M25.3 24.3l2.7 2.7" stroke="#f2c14e" stroke-width="2.4" stroke-linecap="round"/></svg>
+    <div>
+      <h1>論文文本比對與引註檢查</h1>
+      <p class="tagline">交稿前逐段核對草稿與參考文獻・結果只用來提示人工審閱，不是抄襲判定</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="local-badge" title="上傳的文件只在這台電腦的瀏覽器內處理，不會送到任何伺服器。">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/></svg>
+      本機處理・文件不會上傳
+    </span>
+    <button type="button" class="btn ghost" data-action="open-features">功能狀態</button>
+    <button type="button" class="btn ghost danger" data-action="clear-all">清除文件與結果</button>
+  </div>
+</header>
+
+<nav class="steps" aria-label="操作步驟">
+  <button type="button" class="step" data-action="goto" data-view="upload"><span class="num">1</span><span>上傳文件</span></button>
+  <span class="step-sep" aria-hidden="true"></span>
+  <button type="button" class="step" data-action="goto" data-view="settings"><span class="num">2</span><span>比對設定</span></button>
+  <span class="step-sep" aria-hidden="true"></span>
+  <button type="button" class="step" data-action="goto" data-view="results"><span class="num">3</span><span>比對結果</span></button>
+  <span class="step-sep" aria-hidden="true"></span>
+  <button type="button" class="step" data-action="goto" data-view="work"><span class="num">4</span><span>改寫與修訂</span></button>
+  <span class="step-sep" aria-hidden="true"></span>
+  <button type="button" class="step" data-action="goto" data-view="apa"><span class="num">5</span><span>APA 格式</span></button>
+</nav>
+
+<main id="main">
+
+  <!-- 1. 上傳 -->
+  <section id="view-upload" class="view" aria-labelledby="h-upload">
+    <h2 id="h-upload" class="sr-only">上傳文件</h2>
+    <div class="card intro">
+      <p>上傳一份<strong>論文草稿</strong>與要核對的<strong>參考文獻</strong>（PDF、DOCX、TXT，或直接貼上文字）。系統會擷取文字、保留檔名、章節、段落與頁碼；擷取失敗或頁碼無法確認時會清楚標示。</p>
+      <div class="demo-row">
+        <span>沒有檔案也能先試用：</span>
+        <button type="button" class="btn small" data-action="demo" data-scenario="A">載入情境 A（中文論文）</button>
+        <button type="button" class="btn small" data-action="demo" data-scenario="B">載入情境 B（英文論文）</button>
+        <button type="button" class="btn small" data-action="demo" data-scenario="C">載入情境 C（英文論文・APA 格式）</button>
+        <span class="demo-note" id="demo-note"></span>
+      </div>
+    </div>
+
+    <div class="upload-grid">
+      <section class="card upload-card" aria-labelledby="h-draft">
+        <div class="card-head">
+          <h3 id="h-draft">論文草稿 <small>1 份</small></h3>
+          <button type="button" class="btn small" data-action="paste" data-role="draft">貼上文字</button>
+        </div>
+        <label class="dropzone" data-role="draft" tabindex="0">
+          <input type="file" data-role="draft" accept=".pdf,.docx,.txt,.md,.doc,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span><strong>拖曳檔案到這裡</strong>，或<span class="link">點選選擇檔案</span></span>
+          <span class="hint">PDF・DOCX・TXT（再次上傳會取代目前的草稿）</span>
+        </label>
+        <div class="file-list" id="draft-list"></div>
+      </section>
+
+      <section class="card upload-card" aria-labelledby="h-sources">
+        <div class="card-head">
+          <h3 id="h-sources">參考文獻 <small>可多份</small></h3>
+          <button type="button" class="btn small" data-action="paste" data-role="source">貼上文字</button>
+        </div>
+        <label class="dropzone" data-role="source" tabindex="0">
+          <input type="file" data-role="source" multiple accept=".pdf,.docx,.txt,.md,.doc,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span><strong>拖曳檔案到這裡</strong>，或<span class="link">點選選擇檔案</span></span>
+          <span class="hint">可一次選多份。每份來源可設定「作者，年份」，用來判斷草稿是否已引用它</span>
+        </label>
+        <div class="file-list" id="source-list"></div>
+      </section>
+    </div>
+
+    <div class="actions-row">
+      <p class="muted" id="upload-hint">請先加入草稿與至少一份參考文獻。</p>
+      <button type="button" class="btn" data-action="goto" data-view="apa" id="btn-apa-only" title="不需要參考文獻：直接檢查引註、參考文獻、版面與標題格式">只檢查 APA 格式</button>
+      <button type="button" class="btn primary" data-action="goto" data-view="settings" id="btn-next">下一步：比對設定</button>
+    </div>
+  </section>
+
+  <!-- 2. 設定 -->
+  <section id="view-settings" class="view" hidden aria-labelledby="h-settings">
+    <h2 id="h-settings" class="sr-only">比對設定</h2>
+    <div class="settings-grid">
+      <section class="card">
+        <h3>比對範圍</h3>
+        <div class="radio-row">
+          <label class="choice"><input type="radio" name="scope" value="all" checked> 全文</label>
+          <label class="choice"><input type="radio" name="scope" value="chapters"> 指定章節</label>
+        </div>
+        <div id="chapter-list" class="chapter-list" aria-live="polite"></div>
+      </section>
+
+      <section class="card">
+        <h3>排除項目</h3>
+        <label class="check"><input type="checkbox" id="opt-refs" checked>
+          <span>排除參考文獻列表<small>草稿與來源的「參考文獻／References」區段都不比對</small></span></label>
+        <label class="check"><input type="checkbox" id="opt-quotes" checked>
+          <span>排除已標示的直接引語<small>「」『』“” 及 Word 引文樣式內的文字不計入相似比例，但仍會檢查引註與頁碼</small></span></label>
+      </section>
+
+      <section class="card">
+        <h3>比對敏感度</h3>
+        <div class="sens-list" id="sens-list"></div>
+      </section>
+
+      <section class="card">
+        <h3>降低排序權重</h3>
+        <label class="check"><input type="checkbox" id="opt-common" checked>
+          <span>學術常用語<small>內建中英文常用語（如「研究結果顯示」「descriptive statistics」）<button type="button" class="linklike" data-action="show-phrases">檢視清單</button></small></span></label>
+        <label class="check"><input type="checkbox" id="opt-methods" checked>
+          <span>方法章<small>章名含「研究方法」「Method」等的段落，常見方法描述排序較後</small></span></label>
+        <label class="field">固定術語（每行一個，例如研究變項、量表或課程名稱）
+          <textarea id="opt-terms" rows="3" placeholder="例如：國中學生英語學習動機&#10;自我調整學習策略"></textarea></label>
+        <p class="note">權重只影響清單排序，<strong>不會</strong>改變相似比例的計算。</p>
+      </section>
+
+      <section class="card">
+        <h3>相似率目標</h3>
+        <label class="field inline">整篇相似率目標：低於 <input type="number" id="opt-target" min="1" max="100" step="1" value="20"> %</label>
+        <p class="note">依校系規定調整。目標只用來提示結果，不會改變計分方式。</p>
+      </section>
+
+      <section class="card">
+        <h3>進階比對</h3>
+        <label class="check disabled"><input type="checkbox" disabled>
+          <span>語意比對（換字、同義改寫）<small>尚未啟用。日後若需要把文字送到外部 API，啟用前會先說明傳送內容並徵求你的同意。目前所有比對都在本機完成。</small></span></label>
+        <label class="check disabled"><input type="checkbox" disabled>
+          <span>中英跨語比對<small>進階功能，尚未啟用：中文改寫自英文文獻的段落目前不會被偵測。</small></span></label>
+      </section>
+
+      <section class="card">
+        <h3>資料保存</h3>
+        <label class="check"><input type="checkbox" id="opt-persist">
+          <span>在這台電腦的瀏覽器保存工作進度<small>關閉後可以繼續審閱。資料只存在這個瀏覽器（IndexedDB），不會上傳；共用電腦請勿勾選。可隨時用右上角「清除文件與結果」刪除。</small></span></label>
+      </section>
+    </div>
+
+    <div class="actions-row">
+      <button type="button" class="btn" data-action="goto" data-view="upload">上一步</button>
+      <div class="grow"></div>
+      <button type="button" class="btn primary" data-action="run" id="btn-run">開始比對</button>
+    </div>
+    <div class="card progress-card" id="run-progress" hidden>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+      <p class="pmsg" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <!-- 3. 結果 -->
+  <section id="view-results" class="view" hidden aria-labelledby="h-results">
+    <h2 id="h-results" class="sr-only">比對結果</h2>
+    <div id="results-empty" class="card empty">尚未比對。請先上傳文件並在「比對設定」按「開始比對」。</div>
+    <div id="results-body" hidden>
+      <div class="results-head">
+        <section class="card ratio-card" id="ratio-card"></section>
+        <section class="card summary-card" id="summary-card"></section>
+      </div>
+      <p class="notice">相似結果只用來提示哪些段落值得回查，<strong>不可當作抄襲判定</strong>。比例只反映與「本次上傳的來源」之間的文字重合，不涵蓋未上傳的文獻或網路資料。</p>
+      <details class="card coverage" id="coverage">
+        <summary>比對涵蓋範圍、排除項目與計算方式</summary>
+        <div id="coverage-body"></div>
+      </details>
+
+      <div class="tabs" role="tablist" aria-label="結果類別" id="tabs"></div>
+      <div class="filters" id="filters">
+        <label>來源<select data-filter="src"></select></label>
+        <label>章節<select data-filter="chapter"></select></label>
+        <label>相似類型<select data-filter="type"></select></label>
+        <label>處理狀態<select data-filter="status"></select></label>
+        <label>優先度<select data-filter="prio"><option value="">全部</option><option value="high">高</option><option value="mid">中</option><option value="low">低</option></select></label>
+        <label>排序<select data-filter="sort"><option value="score">優先度高→低</option><option value="order">草稿順序</option><option value="src">依來源</option></select></label>
+        <label class="search">搜尋<input type="search" data-filter="q" placeholder="關鍵字"></label>
+        <span class="filter-count" id="filter-count"></span>
+      </div>
+      <div id="item-list" class="item-list"></div>
+      <div class="pager"><button type="button" class="btn" data-action="more" id="btn-more" hidden>顯示更多</button></div>
+    </div>
+  </section>
+  <!-- 4. 改寫與修訂 -->
+  <section id="view-work" class="view" hidden aria-labelledby="h-work">
+    <h2 id="h-work" class="sr-only">改寫與修訂</h2>
+    <div id="work-empty" class="card empty">請先在「比對設定」完成一次比對，再到這裡處理需要改寫的段落。</div>
+    <div id="work-body" hidden>
+      <section class="card work-status" id="work-status"></section>
+      <div class="tabs" role="tablist" aria-label="改寫與撰寫" id="work-tabs">
+        <button type="button" class="tab" role="tab" data-w="sub" data-sub="rewrite">相似段落改寫</button>
+        <button type="button" class="tab" role="tab" data-w="sub" data-sub="author">作者先寫（主題句由你撰寫）</button>
+      </div>
+      <div id="work-rewrite"></div>
+      <div id="work-author" hidden></div>
+    </div>
+  </section>
+
+  <!-- 5. APA 格式 -->
+  <section id="view-apa" class="view" hidden aria-labelledby="h-apa">
+    <h2 id="h-apa" class="sr-only">APA 第 7 版格式檢查與修正</h2>
+    <div id="apa-empty" class="card empty">請先在「上傳文件」加入論文草稿。APA 格式檢查不需要參考文獻；DOCX 可以檢查版面並匯出修正版，PDF／TXT 只檢查文字內容。</div>
+    <div id="apa-body" hidden>
+      <section class="card apa-final" id="apa-final" aria-live="polite"></section>
+      <details class="card apa-rules" id="apa-rules"><summary>格式依據與校系規範</summary><div id="apa-rules-body"></div></details>
+      <div class="tabs" role="tablist" aria-label="APA 問題類別" id="apa-tabs"></div>
+      <div class="filters" id="apa-filters"></div>
+      <div id="apa-list" class="item-list"></div>
+      <div class="pager"><button type="button" class="btn" data-a="more" id="apa-more" hidden>顯示更多</button></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>本工具在瀏覽器本機執行；PDF 解析使用 Mozilla pdf.js。相似比對、引註與 APA 格式檢查只能根據實際讀到的文字提出建議，不會補寫作者、年份、頁碼或 DOI。</p>
+</footer>
+
+<dialog id="dlg-paste" aria-labelledby="dlg-paste-title">
+  <form method="dialog" class="dlg">
+    <h3 id="dlg-paste-title">貼上文字</h3>
+    <label class="field">名稱<input type="text" id="paste-name" placeholder="例如：Harper 2018 文章摘錄" autocomplete="off"></label>
+    <label class="field">內容<textarea id="paste-text" rows="12" placeholder="段落之間請空一行。"></textarea></label>
+    <p class="note">貼上的文字沒有頁碼資訊，結果會以段落位置標示。</p>
+    <div class="dlg-actions"><button type="submit" class="btn" value="cancel">取消</button><button type="submit" class="btn primary" value="ok" id="paste-ok">加入</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-preview" aria-labelledby="dlg-preview-title">
+  <div class="dlg wide">
+    <div class="dlg-top"><h3 id="dlg-preview-title">擷取內容預覽</h3><button type="button" class="btn small" data-action="close-dialog">關閉</button></div>
+    <div id="preview-body" class="preview-body"></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-info" aria-labelledby="dlg-info-title">
+  <div class="dlg wide">
+    <div class="dlg-top"><h3 id="dlg-info-title">功能狀態</h3><button type="button" class="btn small" data-action="close-dialog">關閉</button></div>
+    <div id="info-body"></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-confirm" aria-labelledby="dlg-confirm-title">
+  <form method="dialog" class="dlg">
+    <h3 id="dlg-confirm-title">確認</h3>
+    <p id="confirm-msg"></p>
+    <div class="dlg-actions"><button type="submit" class="btn" value="cancel">取消</button><button type="submit" class="btn primary danger" value="ok" id="confirm-ok">確定</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-ai" aria-labelledby="dlg-ai-title">
+  <form method="dialog" class="dlg">
+    <h3 id="dlg-ai-title">AI 改寫建議設定（選用）</h3>
+    <p class="note">使用 Anthropic 的 Claude API 與你自己的 API 金鑰，費用由你的帳戶支付。只有在你按下「產生建議」並同意後，才會把當次需要的文字送到 Anthropic；其他時候所有處理都在本機。使用前請確認校系對生成式 AI 的規定，必要時在論文中揭露。</p>
+    <label class="field">模型<select id="ai-model"></select></label>
+    <label class="field">思考深度<select id="ai-effort"><option value="high">高（預設，品質較好）</option><option value="medium">中</option><option value="low">低（較快）</option></select></label>
+    <label class="field">API 金鑰<input type="password" id="ai-key" autocomplete="off" spellcheck="false"></label>
+    <label class="check"><input type="checkbox" id="ai-remember"><span>記住金鑰（存在這個瀏覽器）<small>不勾選時，金鑰只保留到關閉頁面為止。共用電腦請勿勾選。</small></span></label>
+    <p class="note" id="ai-status" aria-live="polite"></p>
+    <div class="dlg-actions"><button type="button" class="btn" id="ai-forget">清除金鑰</button><button type="button" class="btn" id="ai-test">測試連線</button><div class="grow"></div><button type="submit" class="btn" value="cancel">取消</button><button type="submit" class="btn primary" value="ok">儲存</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-consent" aria-labelledby="consent-title">
+  <form method="dialog" class="dlg">
+    <h3 id="consent-title">傳送文字到 Anthropic API</h3>
+    <p>為了產生建議，會把以下內容送到 Anthropic 的 Claude API（使用你的金鑰）：</p>
+    <ul id="consent-list" class="keep-list"></ul>
+    <details><summary>查看完整傳送內容</summary><pre id="consent-json" class="json-preview"></pre></details>
+    <p class="note">AI 的建議只是草稿：不會自動套用，你需要逐句確認；系統也會檢查引註、數據與需保留的內容是否被改動。</p>
+    <label class="check"><input type="checkbox" id="consent-session"><span>本次工作階段不再詢問<small>重新整理頁面後會再次詢問。</small></span></label>
+    <div class="dlg-actions"><button type="submit" class="btn" value="cancel">取消</button><button type="submit" class="btn primary" value="ok">同意並送出</button></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/zip.js"></script>
+<script src="js/textutil.js"></script>
+<script src="js/phrases.js"></script>
+<script src="js/citations.js"></script>
+<script src="js/structure.js"></script>
+<script src="js/extract.js"></script>
+<script src="js/matcher.js"></script>
+<script src="js/report.js"></script>
+<script src="js/store.js"></script>
+<script src="js/diff.js"></script>
+<script src="js/rewrite.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/docxfix.js"></script>
+<script src="js/docxwriter.js"></script>
+<script src="js/apa.js"></script>
+<script src="js/app.js"></script>
+<script src="js/workspace.js"></script>
+<script src="js/apaview.js"></script>
+</body>
+</html>

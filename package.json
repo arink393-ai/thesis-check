@@ -1,0 +1,18 @@
+{
+  "name": "thesis-check",
+  "version": "1.0.0",
+  "private": true,
+  "description": "論文文本比對與引註檢查（本機處理的靜態網頁應用）",
+  "scripts": {
+    "vendor": "node tools/vendor.js",
+    "test-docs": "node tools/make-test-docs.js && bash tools/make-pdfs.sh && node tools/make-cmap-fixture.js",
+    "test": "node tests/run-tests.js",
+    "test:file": "bash tools/run-file-mode-test.sh",
+    "start": "python3 -m http.server 8765 --bind 127.0.0.1"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "esbuild": "^0.28.2",
+    "pdfjs-dist": "3.11.174"
+  }
+}

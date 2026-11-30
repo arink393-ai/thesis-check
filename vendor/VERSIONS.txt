@@ -1,0 +1,2 @@
+pdfjs-dist 3.11.174
+@anthropic-ai/sdk 1.14.0

@@ -1,0 +1,45 @@
+Peer Feedback and Speaking Confidence in a Junior High EFL Class (TEST DRAFT)
+
+Abstract
+
+The purpose of this study was to investigate how structured peer feedback affects the speaking confidence of junior high school students. The results indicated that students who practiced with a partner before speaking felt more confident.
+
+1. Introduction
+
+Motivation is widely regarded as one of the most important factors in second language learning. Learners who see a personal reason to use the language tend to practice more often and recover more quickly from setbacks. In my class, this was easy to notice during speaking tasks.
+
+Adolescent learners are particularly sensitive to how their classmates and teachers react to their mistakes (Harper, 2018). The participants in this study were thirteen and fourteen years old. The participants were also preparing for an important exam.
+
+2. Literature Review
+
+Self-regulated learning describes how learners plan their work, check their progress, and evaluate their own learning. Okafor and Lindqvist (2020) point out that in secondary EFL classrooms this is often limited by exam preparation and teacher-centered routines.
+
+Harper (2018) explained this point in detail: "Teachers who give learners time to prepare before speaking create a safer space for participation. When students can rehearse their ideas with a partner first, the fear of making mistakes in public becomes less overwhelming. Over time, these small rehearsals can change how students see themselves as speakers of English" (p. 113).
+
+When peers use a checklist to give feedback, they are less likely to write vague comments like "good job." Peer feedback can support self-regulation because students compare their work with clear criteria.
+
+3. Method
+
+This study used a questionnaire survey with a five-point Likert scale. Descriptive statistics and an independent samples t-test were used to analyze the data. The internal consistency of the scale was acceptable (Cronbach's alpha = .81).
+
+4. Results
+
+Learners who perceived steady teacher support reported higher engagement in speaking activities (Okafor & Lindqvist, 2020).
+
+In the post-survey, the mean score for speaking confidence was 3.68 (SD = 0.71). The mean score in the pre-survey was 3.12 (SD = 0.80). The participants said they liked working in pairs. The participants also said the checklist was a little long.
+
+5. Discussion
+
+Several participants said they felt comfortable talking in pairs. This was less clear in whole-class discussions. Two participants said they needed more time to prepare what they wanted to say. This result is similar to what Harper (2018) described, although my sample was small.
+
+One teacher in the school suggested shortening the checklist (K. Brennan, personal communication, March 5, 2024).
+
+Similar results were reported in a study of Korean middle school students (Nguyen, 2019).
+
+References
+
+Harper, L. (2018). Sustaining motivation in adolescent language learners. Journal of Classroom Language Studies, 7(1), 112-129. https://doi.org/10.5555/jcls.2018.112
+
+Smith, J. (2017). Speaking anxiety in EFL classrooms. Language Teaching Notes, 3(4), 20–31.
+
+Okafor, N., and Lindqvist, P. (2020). Self-regulated learning in secondary EFL classrooms: A review. Journal of Classroom Language Studies, 9(2), 45–67. DOI: 10.5555/jcls.2020.045
