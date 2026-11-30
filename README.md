@@ -16,6 +16,7 @@
 
 任選一種：
 
+0. **線上版**：<https://arink393-ai.github.io/thesis-check/>。網頁本身放在 GitHub Pages，但上傳的文件仍只在你的瀏覽器內處理，不會送到任何伺服器（選用的 AI 建議除外，送出前會徵求同意）。
 1. **直接雙擊 `index.html`**（最簡單，可離線使用）。
 2. **雙擊 `啟動本機伺服器.command`**：會開一個本機網址（http://localhost:8765）。這種方式可以使用「載入範例」按鈕，PDF 解析也比較快。第一次執行若被 macOS 擋下，請在 Finder 對檔案按右鍵 →「打開」。
 
@@ -169,6 +170,8 @@ npm test             # 單元測試、三個測試情境的完整流程、改寫
 npm run test:file    # 以 Chrome 無頭模式在 file:// 下自我測試（含 APA 檢查與修正版匯出）
 npm run test-docs    # 重新產生測試文件（PDF 需要 Chrome）
 ```
+
+部署：推送到 GitHub 的 `main` 分支後，GitHub Pages 會自動以根目錄發布（有 `.nojekyll`，檔案原樣提供），約一兩分鐘後網址上就是新版本。
 
 程式結構：`js/extract.js`（擷取）、`js/structure.js`（章節、參考文獻、引語）、`js/citations.js`（引註）、`js/matcher.js`（比對與相似比例）、`js/report.js`（CSV）、`js/store.js`（選擇性保存）、`js/diff.js`（逐句差異）、`js/rewrite.js`（候選段落、改寫驗證、工作稿）、`js/ai.js`（選用的 Claude API）、`js/docxfix.js`（Word 段落、文字格式與節的低階修改）、`js/docxwriter.js`（Word 工作稿與 APA 修正版匯出）、`js/apa.js`（APA 7 檢查）、`js/app.js`、`js/workspace.js` 與 `js/apaview.js`（介面）。
 
