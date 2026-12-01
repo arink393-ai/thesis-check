@@ -16,7 +16,7 @@
   const CAT_LABEL = {};
   for (const [k, v] of CATS) CAT_LABEL[k] = v;
   const MODE_LABEL = { auto: '可一鍵修正', review: '需確認後套用', manual: '需人工確認' };
-  const STATUS_LABEL = { open: '待處理', queued: '已排入修正版', skipped: '保留原樣', done: '已確認／已自行處理' };
+  const STATUS_LABEL = { open: '待處理', queued: '已加入修正版', skipped: '保留原樣', done: '已確認／已自行處理' };
 
   /* ================= 規範設定 ================= */
 

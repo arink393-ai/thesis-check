@@ -78,23 +78,29 @@
     const r = A().result;
     const c = counts(r.issues);
     const autoOpen = r.issues.filter(it => it.mode === 'auto' && it.exportable && statusOf(it) === 'open').length;
+    const autoAll = r.issues.filter(it => it.mode === 'auto').length;
     const queued = r.issues.filter(it => statusOf(it) === 'queued').length;
     const isDocx = st.draft.format === 'docx' && !!st.draft.docx;
     const applied = appliedCount();
+    // 還沒有要寫進修正版的內容時，主要按鈕是「全部加入修正版」；有內容之後才換成「匯出」
+    const hasChanges = queued > 0 || applied > 0;
+    // 沒有可加入的一鍵修正時不顯示按鈕，改用一句話說明原因與下一步
+    const autoNote = isDocx && !autoOpen ? '<p class="note">' + (autoAll ? '可一鍵修正的項目都已處理' : '這份檔案沒有可一鍵修正的項目') +
+      (c.open ? '；' + (autoAll ? '剩下的 ' : '') + c.open + ' 個問題需要逐項確認，請看下方清單。' : '。') + '</p>' : '';
     const ex = A().lastExport;
     $('#apa-final').innerHTML =
       '<div class="apa-two">' + simBox() +
       '<div class="apa-box"><span class="muted">尚待確認的 APA 問題</span><span class="apa-num ' + (c.open ? 'over' : 'under') + '">' + c.open + '</span>' +
       '<p class="note">需人工確認 ' + c.manual + '・可一鍵修正但尚未決定 ' + c.auto + '・需確認後套用 ' + c.review + '</p>' +
-      '<p class="note">已排入修正版 ' + c.queued + '・保留原樣 ' + c.skipped + '・已確認／已自行處理 ' + c.done + '</p></div></div>' +
+      '<p class="note">已加入修正版 ' + c.queued + '・保留原樣 ' + c.skipped + '・已確認／已自行處理 ' + c.done + '</p></div></div>' +
       '<p class="note">兩個數字分開計算：APA 修正只調整引註、參考文獻、標題與版面，這些內容不計入相似率；相似率只會因為段落改寫而改變。' +
       '檢查對象：' + esc(st.draft.name) + (applied ? '（含「改寫與修訂」已套用的 ' + applied + ' 段）' : '') + '，原檔不會被修改。</p>' +
       '<div class="export-row">' +
       '<button type="button" class="btn small" data-a="recheck">重新檢查</button>' +
-      (isDocx ? '<button type="button" class="btn small" data-a="queue-auto"' + (autoOpen ? '' : ' disabled') + '>排入全部可一鍵修正（' + autoOpen + '）</button>' +
-        '<button type="button" class="btn small primary" data-a="export-docx">匯出 APA 修正版 DOCX' + (queued ? '（' + queued + ' 項修正）' : '') + '</button>' +
+      (isDocx ? (autoOpen ? '<button type="button" class="btn small' + (hasChanges ? '' : ' primary') + '" data-a="queue-auto">全部加入修正版（可一鍵修正 ' + autoOpen + ' 項）</button>' : '') +
+        '<button type="button" class="btn small' + (hasChanges ? ' primary' : '') + '" data-a="export-docx">匯出 APA 修正版 DOCX' + (queued ? '（' + queued + ' 項修正）' : '') + '</button>' +
         '<button type="button" class="btn small" data-a="export-log"' + (ex ? '' : ' disabled') + '>匯出變更紀錄 CSV</button>' : '') +
-      '<button type="button" class="btn small" data-a="export-issues">匯出問題清單 CSV</button></div>' +
+      '<button type="button" class="btn small" data-a="export-issues">匯出問題清單 CSV</button></div>' + autoNote +
       (isDocx ? '' : '<p class="warn-line">這份草稿不是 DOCX：只檢查文字內容，版面與 Word 格式無法檢查，也無法匯出修正版。請依各項的位置與建議在原檔修改，再標記為「已自行處理」。</p>') +
       (ex ? '<p class="note">上次匯出：' + esc(new Date(ex.at).toLocaleString('zh-TW')) + '，套用 ' + ex.ok + ' 項' + (ex.failed ? '、' + ex.failed + ' 項無法安全套用（已改回待處理）' : '') +
         (ex.recheck ? '。重新檢查修正版：仍有 ' + ex.recheck.total + ' 個問題（需人工確認 ' + ex.recheck.manual + '、需確認後套用 ' + ex.recheck.review + '、可一鍵修正 ' + ex.recheck.auto + '）' : '') + '。</p>' : '') +
@@ -174,7 +180,7 @@
     const f = A().filters;
     const o = (vals, cur) => vals.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('');
     $('#apa-filters').innerHTML =
-      '<label>處理狀態<select data-af="status">' + o([['', '全部'], ['open', '待處理'], ['queued', '已排入修正版'], ['skipped', '保留原樣'], ['done', '已確認／已自行處理']], f.status) + '</select></label>' +
+      '<label>處理狀態<select data-af="status">' + o([['', '全部'], ['open', '待處理'], ['queued', '已加入修正版'], ['skipped', '保留原樣'], ['done', '已確認／已自行處理']], f.status) + '</select></label>' +
       '<label>處理方式<select data-af="mode">' + o([['', '全部'], ['auto', '可一鍵修正'], ['review', '需確認後套用'], ['manual', '需人工確認']], f.mode) + '</select></label>' +
       '<label class="search">搜尋<input type="search" data-af="q" value="' + esc(f.q) + '" placeholder="關鍵字"></label><span class="filter-count" id="apa-count"></span>';
   }
@@ -199,7 +205,7 @@
   }
 
   const MODE_CLASS = { auto: 'm-auto', review: 'm-review', manual: 'm-manual' };
-  const ST_LABEL = { open: '待處理', queued: '已排入修正版', skipped: '保留原樣', done: '已確認／已自行處理' };
+  const ST_LABEL = APA.STATUS_LABEL;
 
   function issueCard(it) {
     const s = statusOf(it);
@@ -209,7 +215,7 @@
     const exportable = it.exportable;
     const btn = (st, label, dis) => '<button type="button" class="sbtn" aria-pressed="' + (s === st) + '" data-a="status" data-fp="' + esc(it.fp) + '" data-s="' + st + '"' + (dis ? ' disabled' : '') + '>' + label + '</button>';
     let actions = '';
-    if (exportable) actions += btn('queued', it.mode === 'review' ? '確認並排入修正版' : '排入修正版');
+    if (exportable) actions += btn('queued', it.mode === 'review' ? '確認並加入修正版' : '加入修正版');
     actions += btn('done', exportable ? '已自行處理' : '我已確認／已處理') + btn('skipped', '保留原樣');
     if (s !== 'open') actions += '<button type="button" class="linklike" data-a="status" data-fp="' + esc(it.fp) + '" data-s="open">改回待處理</button>';
     const ctxHtml = it.paraText ? '<details class="apa-ctx"><summary>段落全文</summary><div class="para-text">' + ctx.marked(it.paraText, (it.hl || []).map(h => ({ s: h.s, e: h.e, kind: 'verb' }))) + '</div></details>' : '';
@@ -266,7 +272,7 @@
     const r = A().result;
     const queued = r.issues.filter(it => statusOf(it) === 'queued' && it.fix && it.exportable);
     if (!queued.length && !appliedCount()) {
-      if (!(await ctx.confirmBox('目前沒有排入修正版的項目，也沒有已套用的段落改寫。仍要匯出一份與原檔內容相同的 DOCX 嗎？', '仍要匯出'))) return;
+      if (!(await ctx.confirmBox('目前沒有加入修正版的項目，也沒有已套用的段落改寫。仍要匯出一份與原檔內容相同的 DOCX 嗎？', '仍要匯出'))) return;
     }
     const btn = $('[data-a="export-docx"]');
     if (btn) { btn.disabled = true; btn.textContent = '匯出中…'; }
@@ -324,7 +330,7 @@
       case 'queue-auto': {
         let n = 0;
         for (const it of a.result.issues) if (it.mode === 'auto' && it.exportable && statusOf(it) === 'open') { setStatus(it.fp, 'queued'); n++; }
-        ctx.toast('已排入 ' + n + ' 項可一鍵修正。按「匯出 APA 修正版 DOCX」時才會套用，原檔不變。');
+        ctx.toast('已把 ' + n + ' 項可一鍵修正加入修正版。按「匯出 APA 修正版 DOCX」時才會寫進新檔，原檔不變。');
         refresh();
         break;
       }
