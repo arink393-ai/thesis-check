@@ -45,7 +45,7 @@
     const res = st.results;
     if (!res) {
       return '<div class="apa-box"><span class="muted">本次比對相似率</span><span class="apa-num muted">—</span>' +
-        '<p class="note">尚未比對。相似率需要上傳參考文獻並完成比對；APA 格式檢查不需要。</p>' +
+        '<p class="note">尚未比對。相似率需要加入引用文獻的全文並完成比對；APA 格式檢查只需要草稿。</p>' +
         '<button type="button" class="btn small" data-a="goto-settings">前往比對設定</button></div>';
     }
     const target = res.settings.target || 20;

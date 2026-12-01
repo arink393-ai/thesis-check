@@ -361,9 +361,73 @@
       if (pos >= 0 && (!best || pos < best.pos || (pos === best.pos && probe.length > best.len))) best = { e, i, len: probe.length, pos };
     });
     if (!best) return null;
-    const e = best.e;
+    const k = entryKey(best.e);
+    return k ? Object.assign(k, { refIndex: best.i, refText: best.e.raw }) : null;
+  }
+
+  /** 參考文獻條目的作者與年份（與 keyFromReferences 相同的寫法） */
+  function entryKey(e) {
+    if (!e || !e.authors || !e.authors.length) return null;
     const authors = e.lang === 'zh' ? e.authors.join('、') : e.authors.map(a => a.split(',')[0].trim()).join(', ');
-    return keyFromParts(authors, e.year, 'reference', { refIndex: best.i, refText: e.raw });
+    return keyFromParts(authors, e.year, 'reference');
+  }
+
+  /** 來源全文對應到草稿參考文獻列表的第幾筆；找不到時回傳 -1 */
+  function refIndexOf(key, entries) {
+    if (!key || !entries || !entries.length) return -1;
+    if (key.basis === 'reference' && typeof key.refIndex === 'number' && entries[key.refIndex]) return key.refIndex;
+    for (let i = 0; i < entries.length; i++) {
+      const k = entryKey(entries[i]);
+      if (k && authorMatch(k, key) && yearMatch(k, key)) return i;
+    }
+    return -1;
+  }
+
+  /* ---------------- 自動分辨論文草稿與引用文獻全文 ---------------- */
+
+  /** 文件開頭的文字（不含參考文獻區），用來比對草稿參考文獻的標題 */
+  function headText(doc) {
+    return (doc.paragraphs || []).filter(p => p.kind !== 'reference' && !p.refHeading).slice(0, 12).map(p => p.text).join('\n').slice(0, 3000);
+  }
+
+  const DRAFT_NAME_RE = /草稿|初稿|論文|draft|thesis|dissertation|manuscript/i;
+
+  /**
+   * 一起上傳的檔案中，哪一份最像論文草稿（高分在前）。
+   * 草稿的參考文獻列表會對應到其他上傳的檔案，而其他檔案通常不會引用草稿；
+   * 對應數相同時，再看檔名、是否有參考文獻列表與檔案格式。回傳 [{doc, cites, citedBy, score}]。
+   */
+  function rankDrafts(docs) {
+    const usable = (docs || []).filter(d => d && d.status !== 'failed' && d.paragraphs && d.paragraphs.length);
+    const heads = new Map(usable.map(d => [d, headText(d)]));
+    const cites = new Map(usable.map(d => [d, []]));
+    for (const a of usable) {
+      if (!(a.refEntries || []).length) continue;
+      for (const b of usable) if (a !== b && keyFromReferences(heads.get(b), a.refEntries)) cites.get(a).push(b);
+    }
+    return usable.map((d, order) => {
+      const n = cites.get(d).length;
+      const citedBy = usable.filter(o => cites.get(o).includes(d)).length;
+      const name = DRAFT_NAME_RE.test(d.name || '') ? 1 : 0;
+      const refs = (d.refEntries || []).length ? 1 : 0;
+      const fmt = d.format === 'docx' ? 2 : (d.format === 'pdf' ? 0 : 1);
+      return { doc: d, cites: n, citedBy, score: n * 100 - citedBy * 60 + name * 10 + refs * 4 + fmt, order };
+    }).sort((x, y) => y.score - x.score || x.order - y.order);
+  }
+
+  /** 兩份文件是否像同一份論文的不同版本：參考文獻列表大多相同，或大部分內文段落一字不差 */
+  function sameWork(a, b) {
+    if (!a || !b || a === b) return false;
+    if (a.textHash && a.textHash === b.textHash) return true;
+    const share = (xs, ys) => {
+      if (xs.length < 3 || ys.length < 3) return 0;
+      const set = new Set(ys);
+      return xs.filter(x => set.has(x)).length / Math.min(xs.length, ys.length);
+    };
+    const refs = d => (d.refEntries || []).map(e => tu.normKey(e.raw || '')).filter(x => x.length >= 12);
+    if (share(refs(a), refs(b)) >= 0.6) return true;
+    const body = d => (d.paragraphs || []).filter(p => p.kind === 'body').map(p => tu.normKey(p.text)).filter(x => x.length >= 20);
+    return share(body(a), body(b)) >= 0.5;
   }
 
   /* ---------------- 比對 ---------------- */
@@ -537,6 +601,7 @@
   const api = {
     detectCitations, parseAuthors, parseReference, keyFromInput, keyFromFilename, keyFromReferences, keyFromParts,
     formatKey, citeMatchesKey, analyzeContext, crossCheck, sentenceIndexAt, normSurname, authorMatch, yearMatch,
+    entryKey, refIndexOf, headText, rankDrafts, sameWork,
     RE_LOCATOR, REL_LABEL,
   };
   TCC.citations = api;

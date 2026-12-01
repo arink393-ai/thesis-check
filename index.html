@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>論文文本比對與引註檢查</title>
-<meta name="description" content="在瀏覽器本機逐段核對論文草稿與參考文獻：逐字重合、局部改寫、引註與直接引語檢查。結果僅供人工審閱，不是抄襲判定。">
+<meta name="description" content="在瀏覽器本機核對論文草稿：與引用文獻全文的逐字重合、局部改寫，以及引註、直接引語與 APA 7 格式檢查。結果僅供人工審閱，不是抄襲判定。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23205f7a'/%3E%3Cpath d='M8 9h9M8 14h12M8 19h7' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='21' r='4.5' fill='none' stroke='%23f2c14e' stroke-width='2.4'/%3E%3Cpath d='M25.3 24.3l2.7 2.7' stroke='%23f2c14e' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -16,7 +16,7 @@
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M8 9h9M8 14h12M8 19h7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="22" cy="21" r="4.5" fill="none" stroke="#f2c14e" stroke-width="2.4"/><path d="M25.3 24.3l2.7 2.7" stroke="#f2c14e" stroke-width="2.4" stroke-linecap="round"/></svg>
     <div>
       <h1>論文文本比對與引註檢查</h1>
-      <p class="tagline">交稿前逐段核對草稿與參考文獻・結果只用來提示人工審閱，不是抄襲判定</p>
+      <p class="tagline">交稿前逐段核對草稿、引註與參考文獻・結果只用來提示人工審閱，不是抄襲判定</p>
     </div>
   </div>
   <div class="top-actions">
@@ -47,7 +47,7 @@
   <section id="view-upload" class="view" aria-labelledby="h-upload">
     <h2 id="h-upload" class="sr-only">上傳文件</h2>
     <div class="card intro">
-      <p>上傳一份<strong>論文草稿</strong>與要核對的<strong>參考文獻</strong>（PDF、DOCX、TXT，或直接貼上文字）。系統會擷取文字、保留檔名、章節、段落與頁碼；擷取失敗或頁碼無法確認時會清楚標示。</p>
+      <p>放入<strong>論文草稿</strong>就能開始：草稿裡的參考文獻列表會自動讀取，不必另外上傳。要比對文字相似度時，再把<strong>引用文獻的全文</strong>（PDF、DOCX、TXT）一起放進來；可以和草稿一次拖曳，系統會自動分辨哪一份是草稿。檔名、章節、段落與頁碼都會保留，擷取失敗或頁碼無法確認時會清楚標示。</p>
       <div class="demo-row">
         <span>沒有檔案也能先試用：</span>
         <button type="button" class="btn small" data-action="demo" data-scenario="A">載入情境 A（中文論文）</button>
@@ -57,39 +57,33 @@
       </div>
     </div>
 
-    <div class="upload-grid">
-      <section class="card upload-card" aria-labelledby="h-draft">
-        <div class="card-head">
-          <h3 id="h-draft">論文草稿 <small>1 份</small></h3>
-          <button type="button" class="btn small" data-action="paste" data-role="draft">貼上文字</button>
-        </div>
-        <label class="dropzone" data-role="draft" tabindex="0">
-          <input type="file" data-role="draft" accept=".pdf,.docx,.txt,.md,.doc,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          <span><strong>拖曳檔案到這裡</strong>，或<span class="link">點選選擇檔案</span></span>
-          <span class="hint">PDF・DOCX・TXT（再次上傳會取代目前的草稿）</span>
-        </label>
-        <div class="file-list" id="draft-list"></div>
-      </section>
-
-      <section class="card upload-card" aria-labelledby="h-sources">
-        <div class="card-head">
-          <h3 id="h-sources">參考文獻 <small>可多份</small></h3>
-          <button type="button" class="btn small" data-action="paste" data-role="source">貼上文字</button>
-        </div>
-        <label class="dropzone" data-role="source" tabindex="0">
-          <input type="file" data-role="source" multiple accept=".pdf,.docx,.txt,.md,.doc,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          <span><strong>拖曳檔案到這裡</strong>，或<span class="link">點選選擇檔案</span></span>
-          <span class="hint">可一次選多份。每份來源可設定「作者，年份」，用來判斷草稿是否已引用它</span>
-        </label>
-        <div class="file-list" id="source-list"></div>
-      </section>
-    </div>
+    <section class="card upload-card" aria-labelledby="h-files">
+      <div class="card-head">
+        <h3 id="h-files">論文草稿與引用文獻全文</h3>
+        <button type="button" class="btn small" data-action="paste">貼上文字</button>
+      </div>
+      <label class="dropzone" tabindex="0">
+        <input type="file" id="file-input" multiple accept=".pdf,.docx,.txt,.md,.doc,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span><strong>拖曳檔案到這裡</strong>，或<span class="link">點選選擇檔案</span></span>
+        <span class="hint" id="drop-hint">論文草稿 1 份（參考文獻列表會自動讀取）＋引用文獻全文（選填，可多份）・PDF、DOCX、TXT 可一次全部選取</span>
+      </label>
+      <div class="file-list" id="busy-list"></div>
+      <div class="upload-grid" id="upload-files" hidden>
+        <section aria-labelledby="h-draft">
+          <h4 class="fl-head" id="h-draft">論文草稿</h4>
+          <div class="file-list" id="draft-list"></div>
+        </section>
+        <section aria-labelledby="h-sources">
+          <h4 class="fl-head" id="h-sources">引用文獻全文 <small id="src-count">選填・用於相似比對</small></h4>
+          <div class="file-list" id="source-list"></div>
+        </section>
+      </div>
+    </section>
 
     <div class="actions-row">
-      <p class="muted" id="upload-hint">請先加入草稿與至少一份參考文獻。</p>
-      <button type="button" class="btn" data-action="goto" data-view="apa" id="btn-apa-only" title="不需要參考文獻：直接檢查引註、參考文獻、版面與標題格式">只檢查 APA 格式</button>
+      <p class="muted" id="upload-hint">請先加入論文草稿。</p>
+      <button type="button" class="btn" data-action="goto" data-view="apa" id="btn-apa-only" title="只需要草稿：檢查文內引註、參考文獻列表、雙向核對、版面、標題與表圖格式">檢查引註與 APA 格式</button>
       <button type="button" class="btn primary" data-action="goto" data-view="settings" id="btn-next">下一步：比對設定</button>
     </div>
   </section>
@@ -211,7 +205,7 @@
   <!-- 5. APA 格式 -->
   <section id="view-apa" class="view" hidden aria-labelledby="h-apa">
     <h2 id="h-apa" class="sr-only">APA 第 7 版格式檢查與修正</h2>
-    <div id="apa-empty" class="card empty">請先在「上傳文件」加入論文草稿。APA 格式檢查不需要參考文獻；DOCX 可以檢查版面並匯出修正版，PDF／TXT 只檢查文字內容。</div>
+    <div id="apa-empty" class="card empty">請先在「上傳文件」加入論文草稿。這一步只需要草稿（參考文獻列表會從草稿讀取），不需要引用文獻的全文；DOCX 可以檢查版面並匯出修正版，PDF／TXT 只檢查文字內容。</div>
     <div id="apa-body" hidden>
       <section class="card apa-final" id="apa-final" aria-live="polite"></section>
       <details class="card apa-rules" id="apa-rules"><summary>格式依據與校系規範</summary><div id="apa-rules-body"></div></details>
@@ -230,6 +224,10 @@
 <dialog id="dlg-paste" aria-labelledby="dlg-paste-title">
   <form method="dialog" class="dlg">
     <h3 id="dlg-paste-title">貼上文字</h3>
+    <fieldset class="radio-row paste-role"><legend class="sr-only">這段文字是</legend>
+      <label class="choice"><input type="radio" name="paste-role" value="draft"> 論文草稿</label>
+      <label class="choice"><input type="radio" name="paste-role" value="source"> 引用文獻全文</label>
+    </fieldset>
     <label class="field">名稱<input type="text" id="paste-name" placeholder="例如：Harper 2018 文章摘錄" autocomplete="off"></label>
     <label class="field">內容<textarea id="paste-text" rows="12" placeholder="段落之間請空一行。"></textarea></label>
     <p class="note">貼上的文字沒有頁碼資訊，結果會以段落位置標示。</p>
@@ -255,7 +253,7 @@
   <form method="dialog" class="dlg">
     <h3 id="dlg-confirm-title">確認</h3>
     <p id="confirm-msg"></p>
-    <div class="dlg-actions"><button type="submit" class="btn" value="cancel">取消</button><button type="submit" class="btn primary danger" value="ok" id="confirm-ok">確定</button></div>
+    <div class="dlg-actions"><button type="submit" class="btn" value="cancel" id="confirm-cancel">取消</button><button type="submit" class="btn primary danger" value="ok" id="confirm-ok">確定</button></div>
   </form>
 </dialog>
 

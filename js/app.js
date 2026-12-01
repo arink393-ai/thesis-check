@@ -26,7 +26,7 @@
     draft: null, sources: [], busy: new Map(), raw: new Map(), keyInput: new Map(),
     settings: M.defaultSettings(), results: null, stale: false, reviews: new Map(),
     view: 'upload', tab: 'sim', filters: { src: '', chapter: '', type: '', status: '', prio: '', q: '', sort: 'score' },
-    shown: 20, persist: false, running: false, restoring: false, work: null,
+    shown: 20, persist: false, running: false, restoring: false, work: null, draftPinned: false, draftGuess: false, refPanelOpen: false,
   };
 
   /* ---------- 小工具 ---------- */
@@ -38,11 +38,12 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, ms || 3600);
   }
-  function confirmBox(msg, okText) {
+  function confirmBox(msg, okText, cancelText) {
     return new Promise(resolve => {
       const dlg = $('#dlg-confirm');
       $('#confirm-msg').textContent = msg;
       $('#confirm-ok').textContent = okText || '確定';
+      $('#confirm-cancel').textContent = cancelText || '取消';
       dlg.returnValue = '';
       dlg.onclose = () => resolve(dlg.returnValue === 'ok');
       dlg.showModal();
@@ -68,16 +69,31 @@
   }
 
   /* ---------- 上傳與擷取 ---------- */
-  async function addFiles(list, role) {
-    let files = Array.from(list || []);
+  // 一起拖曳或選取的檔案：先全部擷取，再自動分辨哪一份是論文草稿，其餘當作引用文獻全文
+  async function addFiles(list) {
+    const files = Array.from(list || []);
     if (!files.length) return;
-    if (role === 'draft' && files.length > 1) { toast('草稿只能放一份，已使用第一個檔案。'); files = files.slice(0, 1); }
-    for (const f of files) await addOne(f, role);
+    const tickets = files.map(f => busyStart(f.name));
+    renderUpload();
+    const docs = [];
+    try {
+      for (let i = 0; i < files.length; i++) docs.push(await extractOne(files[i], 'source', tickets[i]));
+    } finally {
+      tickets.forEach(t => state.busy.delete(t));
+    }
+    await placeDocs(docs);
   }
 
-  async function addOne(file, role, opts) {
-    const tmp = 'busy_' + Math.random().toString(36).slice(2);
-    state.busy.set(tmp, { name: file.name, role, done: 0, total: 0 });
+  function busyStart(name) {
+    const id = 'busy_' + Math.random().toString(36).slice(2);
+    state.busy.set(id, { name, phase: 'wait', done: 0, total: 0 });
+    return id;
+  }
+
+  async function extractOne(file, role, ticket) {
+    const tmp = ticket || busyStart(file.name);
+    const b0 = state.busy.get(tmp);
+    if (b0) b0.phase = 'run';
     renderUpload();
     let doc;
     let bytes = null;
@@ -89,9 +105,16 @@
       console.error(e);
       doc = failedDoc(file.name, role, e);
     } finally {
-      state.busy.delete(tmp);
+      if (ticket) { const b = state.busy.get(tmp); if (b) { b.phase = 'done'; updateBusy(tmp); } }
+      else state.busy.delete(tmp);
     }
-    state.raw.set(doc.id, { name: file.name, role, kind: 'file', bytes, type: file.type || '', keyInput: opts && opts.keyInput });
+    state.raw.set(doc.id, { name: file.name, role, kind: 'file', bytes, type: file.type || '' });
+    return doc;
+  }
+
+  // 指定角色加入：範例、貼上文字、載入保存的進度
+  async function addOne(file, role, opts) {
+    const doc = await extractOne(file, role);
     if (opts && opts.keyInput !== undefined && opts.keyInput !== null) state.keyInput.set(doc.id, opts.keyInput);
     attachDoc(doc);
     return doc;
@@ -107,26 +130,94 @@
   }
 
   function attachDoc(doc) {
-    if (doc.role === 'draft') {
-      if (state.draft) {
-        state.raw.delete(state.draft.id);
-        const w = state.work;
-        if (w && T.workspace && (w.paras.size || w.units.length) && !state.restoring) toast('已更換草稿，先前工作稿中的改寫與段落草稿已清除。');
-        if (T.workspace && !state.restoring) T.workspace.reset();
-      }
-      if (T.apaview && !state.restoring) T.apaview.draftChanged();
-      state.draft = doc;
-    } else {
-      state.sources.push(doc);
-    }
+    if (doc.role === 'draft') makeDraft(doc, { pinned: true });
+    else state.sources.push(doc);
+    afterDocsChanged();
+  }
+
+  function afterDocsChanged() {
     markDuplicates();
     refreshKeys();
     markStale();
     if (!state.restoring) { renderUpload(); renderSettings(); persistSoon(); }
   }
 
+  function setRole(doc, role) {
+    doc.role = role;
+    const raw = state.raw.get(doc.id);
+    if (raw) raw.role = role;
+    T.extract.roleNotes(doc);
+  }
+
+  /**
+   * 把 doc 設為論文草稿。keepOld：原本的草稿改列為引用文獻全文（自動分辨、按「設為草稿」）；
+   * 否則原本的草稿直接移除（貼上新草稿、確認以新版本取代）。pinned：是使用者指定的，之後不再自動更換。
+   */
+  function makeDraft(doc, opts) {
+    const o = opts || {};
+    const old = state.draft;
+    state.sources = state.sources.filter(s => s !== doc);
+    state.keyInput.delete(doc.id);
+    if (old && old !== doc) {
+      if (o.keepOld) { setRole(old, 'source'); state.sources.push(old); }
+      else { state.raw.delete(old.id); state.keyInput.delete(old.id); }
+      const w = state.work;
+      if (w && T.workspace && (w.paras.size || w.units.length) && !state.restoring) toast('已更換草稿，先前工作稿中的改寫與段落草稿已清除。');
+      if (T.workspace && !state.restoring) T.workspace.reset();
+    }
+    setRole(doc, 'draft');
+    if (old !== doc && T.apaview && !state.restoring) T.apaview.draftChanged();
+    state.draft = doc;
+    if (o.pinned !== undefined) state.draftPinned = o.pinned;
+    state.draftGuess = !!o.guess;   // 是在多份檔案中自動挑出的：畫面上提示可以更正
+  }
+
+  // 自動分辨：論文草稿的參考文獻列表會對應到其他檔案；其餘檔案當作引用文獻全文
+  async function placeDocs(docs) {
+    const placed = [state.draft].concat(state.sources).filter(Boolean);
+    const fresh = [];
+    for (const d of docs) {
+      const twin = d.status !== 'failed' && d.textHash ? placed.concat(fresh).find(k => k.status !== 'failed' && k.textHash === d.textHash) : null;
+      if (twin) { state.raw.delete(d.id); toast('「' + d.name + '」與已加入的「' + twin.name + '」內容相同，沒有重複加入。'); continue; }
+      fresh.push(d);
+    }
+    const rest = [];
+    for (const d of fresh) {
+      const cur = state.draft;
+      if (cur && cur.status !== 'failed' && d.status !== 'failed' && cit.sameWork(cur, d)) {
+        const yes = await confirmBox('「' + d.name + '」看起來是目前草稿「' + cur.name + '」的另一個版本。要用它取代目前的草稿嗎？取代後舊版會移除，第 4 步的改寫工作稿也會清除。', '取代草稿', '當作引用文獻全文');
+        if (yes) { makeDraft(d, { pinned: true }); continue; }
+      }
+      rest.push(d);
+    }
+    for (const d of rest) { setRole(d, 'source'); state.sources.push(d); }
+    if (!state.draftPinned || !state.draft) {
+      const rank = cit.rankDrafts([state.draft].concat(state.sources));
+      const best = rank[0];
+      const old = state.draft;
+      const cur = old ? rank.find(r => r.doc === old) : null;
+      if (best && best.doc !== old && (!cur || best.cites > cur.cites)) {
+        makeDraft(best.doc, { keepOld: true, pinned: false, guess: rank.length > 1 });
+        if (old && old.status !== 'failed') toast('依參考文獻列表判斷，「' + best.doc.name + '」才是論文草稿；「' + old.name + '」改列為引用文獻全文。', 6000);
+      } else if (!state.draft && rest.length) {
+        // 沒有可擷取文字的檔案：仍把第一份當草稿，才會顯示草稿擷取失敗的說明
+        makeDraft(rest[0], { pinned: false });
+      }
+    }
+    afterDocsChanged();
+  }
+
+  function promoteToDraft(id) {
+    const d = state.sources.find(s => s.id === id);
+    if (!d) return;
+    const old = state.draft;
+    makeDraft(d, { keepOld: true, pinned: true });
+    afterDocsChanged();
+    toast('已把「' + d.name + '」設為論文草稿' + (old ? '；「' + old.name + '」改列為引用文獻全文' : '') + '。');
+  }
+
   function removeDoc(id) {
-    if (state.draft && state.draft.id === id) { state.draft = null; if (T.workspace) T.workspace.reset(); }
+    if (state.draft && state.draft.id === id) { state.draft = null; state.draftPinned = false; if (T.workspace) T.workspace.reset(); }
     state.sources = state.sources.filter(s => s.id !== id);
     state.raw.delete(id);
     state.keyInput.delete(id);
@@ -151,14 +242,8 @@
         s.sourceKey = v && v.trim() ? cit.keyFromInput(v) : null;
         continue;
       }
-      const head = sourceHead(s);
-      s.sourceKey = cit.keyFromReferences(head, entries) || cit.keyFromFilename(s.name) || null;
+      s.sourceKey = cit.keyFromReferences(cit.headText(s), entries) || cit.keyFromFilename(s.name) || null;
     }
-  }
-
-  // 來源首頁文字（不含參考文獻區），用來比對草稿參考文獻的標題
-  function sourceHead(s) {
-    return s.paragraphs.filter(p => p.kind !== 'reference' && !p.refHeading).slice(0, 12).map(p => p.text).join('\n').slice(0, 3000);
   }
 
   function markStale() {
@@ -166,6 +251,10 @@
   }
 
   /* ---------- 上傳畫面 ---------- */
+  function draftRefs() {
+    return state.draft && state.draft.status !== 'failed' ? state.draft.refEntries || [] : [];
+  }
+
   function fileCard(d) {
     const st = d.status;
     const fmt = (d.format || '').toUpperCase();
@@ -183,16 +272,21 @@
       if (pm) meta.push(pm);
     }
     const warns = d.warnings.filter(w => w.level !== 'info' || ['no-chapters', 'page-printed', 'page-labels'].includes(w.code));
-    if (d.dupOfDraft) warns.unshift({ level: 'warn', msg: '這份來源的內容與草稿完全相同，比對時會略過。' });
+    if (d.dupOfDraft) warns.unshift({ level: 'warn', msg: '這份檔案的內容與草稿完全相同，比對時會略過。' });
     let keyRow = '';
     if (d.role === 'source' && st !== 'failed') {
       const k = d.sourceKey;
       const val = state.keyInput.has(d.id) ? state.keyInput.get(d.id) : (k ? k.display : '');
       const basis = k ? M.keyBasisLabel(k.basis) : '尚未設定：無法判斷草稿是否已引用此來源';
+      const entries = draftRefs();
+      const at = k && entries.length ? cit.refIndexOf(k, entries) : -1;
+      const link = !k || !entries.length ? '' : (at >= 0 ? '<span class="ref-link ok">對應草稿參考文獻第 ' + (at + 1) + ' 筆</span>'
+        : '<span class="ref-link miss">草稿的參考文獻列表中沒有這位作者與年份</span>');
       keyRow = '<div class="key-row"><label for="key-' + d.id + '">引註對應</label>' +
         '<input id="key-' + d.id + '" type="text" data-key="' + d.id + '" value="' + esc(val) + '" placeholder="作者，年份（例如：林志明，2019）">' +
-        '<span class="basis' + (k ? '' : ' none') + '">' + esc(basis) + '</span></div>';
+        '<span class="basis' + (k ? '' : ' none') + '">' + esc(basis) + '</span>' + link + '</div>';
     }
+    const promote = d.role === 'source' && st !== 'failed' ? '<button type="button" class="btn small" data-action="make-draft" data-id="' + d.id + '">設為草稿</button>' : '';
     return '<article class="file-card st-' + st + '">' +
       '<div class="fc-head"><span class="fmt">' + esc(fmt || '?') + '</span><span class="fname">' + esc(d.name) + '</span>' +
       '<span class="st ' + st + '">' + statusIcon(st) + ' ' + statusLabel(st) + '</span></div>' +
@@ -200,13 +294,41 @@
       (warns.length ? '<ul class="warns">' + warns.map(w => '<li class="' + w.level + '">' + esc(w.msg) + '</li>').join('') + '</ul>' : '') +
       keyRow +
       '<div class="fc-actions">' + (st !== 'failed' ? '<button type="button" class="btn small" data-action="preview" data-id="' + d.id + '">預覽擷取內容</button>' : '') +
-      '<button type="button" class="btn small danger" data-action="remove" data-id="' + d.id + '">移除</button></div></article>';
+      promote + '<button type="button" class="btn small danger" data-action="remove" data-id="' + d.id + '">移除</button></div></article>';
+  }
+
+  // 草稿內的參考文獻列表（自動讀取），並標出哪些條目已附上全文
+  function refPanel(d) {
+    if (d.status === 'failed') return '';
+    const entries = d.refEntries || [];
+    if (!entries.length) {
+      return '<p class="ref-none">草稿中沒有讀到參考文獻列表。系統會讀取「參考文獻」「References」等標題之後的條目；若草稿有參考文獻列表，請確認這個標題單獨成一行。</p>';
+    }
+    const linked = new Map();
+    for (const s of state.sources) {
+      if (s.status === 'failed' || !s.sourceKey) continue;
+      const i = cit.refIndexOf(s.sourceKey, entries);
+      if (i < 0) continue;
+      if (!linked.has(i)) linked.set(i, []);
+      linked.get(i).push(s.name);
+    }
+    const clip = t => (t.length > 180 ? t.slice(0, 179) + '…' : t);
+    const items = entries.map((e, i) => {
+      const names = linked.get(i);
+      return '<li' + (names ? ' class="has"' : '') + '><span class="rl-text">' + esc(clip(e.raw || '')) + '</span>' +
+        (names ? ' <span class="rl-file">已附全文：' + esc(names.join('、')) + '</span>' : '') + '</li>';
+    }).join('');
+    return '<details class="ref-panel"' + (state.refPanelOpen ? ' open' : '') + '><summary>草稿的參考文獻列表：<b>' + entries.length + '</b> 筆' +
+      '<span class="rp-sub">（已從草稿自動讀取' + (linked.size ? '・' + linked.size + ' 筆已附全文' : '') + '）</span></summary>' +
+      '<ol class="ref-list">' + items + '</ol>' +
+      '<p class="note">引註與 APA 格式檢查會用到全部條目；文字相似度只比對已附上全文的文獻。</p></details>';
   }
 
   function busyCard(id, b) {
-    const ratio = b.total ? b.done / b.total : 0;
+    const ratio = b.phase === 'done' ? 1 : (b.total ? b.done / b.total : 0);
+    const label = b.phase === 'wait' ? '等待擷取' : (b.phase === 'done' ? '已擷取' : '擷取中' + (b.total ? '：第 ' + b.done + '／' + b.total + ' 頁' : '…'));
     return '<article class="file-card st-busy" data-busy="' + id + '"><div class="fc-head"><span class="fname">' + esc(b.name) + '</span>' +
-      '<span class="st busy">擷取中' + (b.total ? '：第 ' + b.done + '／' + b.total + ' 頁' : '…') + '</span></div>' +
+      '<span class="st busy">' + label + '</span></div>' +
       '<div class="mini-bar"><span style="width:' + Math.round(ratio * 100) + '%"></span></div></article>';
   }
 
@@ -219,19 +341,35 @@
 
   function renderUpload() {
     const busy = [...state.busy.entries()];
-    $('#draft-list').innerHTML = (state.draft ? fileCard(state.draft) : '') + busy.filter(([, b]) => b.role === 'draft').map(([id, b]) => busyCard(id, b)).join('');
-    $('#source-list').innerHTML = state.sources.map(fileCard).join('') + busy.filter(([, b]) => b.role !== 'draft').map(([id, b]) => busyCard(id, b)).join('');
-    const okDraft = state.draft && state.draft.status !== 'failed';
-    const okSrc = state.sources.some(s => s.status !== 'failed' && !s.dupOfDraft);
+    const d = state.draft;
+    const okDraft = !!(d && d.status !== 'failed');
+    const usableSrc = state.sources.filter(s => s.status !== 'failed' && !s.dupOfDraft);
+    const okSrc = usableSrc.length > 0;
+    $('#busy-list').innerHTML = busy.map(([id, b]) => busyCard(id, b)).join('');
+    $('#upload-files').hidden = !(d || state.sources.length);
+    const autoNote = d && !state.draftPinned && state.draftGuess && state.sources.some(s => s.status !== 'failed')
+      ? '<p class="auto-note">系統依參考文獻列表判斷這一份是論文草稿。不對的話，請在正確的檔案上按「設為草稿」。</p>' : '';
+    $('#draft-list').innerHTML = d ? autoNote + fileCard(d) + refPanel(d)
+      : '<p class="fl-empty">還沒有論文草稿。把草稿拖到上方，或在引用文獻全文的檔案上按「設為草稿」。</p>';
+    $('#src-count').textContent = (state.sources.length ? state.sources.length + ' 份・' : '選填・') + '用於相似比對';
+    $('#source-list').innerHTML = state.sources.length ? state.sources.map(fileCard).join('')
+      : '<p class="fl-empty">要比對文字相似度時，把引用文獻的全文（PDF、DOCX、TXT）拖到上方；系統會依草稿的參考文獻列表自動對應作者與年份。只檢查引註與 APA 格式時不需要。</p>';
+    $('#drop-hint').textContent = d ? '可以再加入引用文獻全文（可一次選多份）；放入新版草稿時會先詢問是否取代'
+      : '論文草稿 1 份（參考文獻列表會自動讀取）＋引用文獻全文（選填，可多份）・PDF、DOCX、TXT 可一次全部選取';
+    const nRef = okDraft ? (d.refEntries || []).length : 0;
     let hint = '';
     if (busy.length) hint = '正在擷取文字…';
-    else if (!state.draft) hint = '請先加入論文草稿。';
+    else if (!d) hint = state.sources.length ? '請加入論文草稿，或在檔案上按「設為草稿」。' : '請先加入論文草稿。';
     else if (!okDraft) hint = '草稿擷取失敗，請改用其他格式（例如 DOCX 或 TXT）。';
-    else if (!okSrc) hint = '請加入至少一份可擷取文字的參考文獻。';
-    else hint = '已準備好：草稿 1 份、來源 ' + state.sources.filter(s => s.status !== 'failed').length + ' 份可比對。';
+    else if (!okSrc) hint = '已讀取草稿（參考文獻 ' + nRef + ' 筆）。可以直接檢查引註與 APA 格式；要比對文字相似度，請再加入引用文獻的全文。';
+    else hint = '已準備好：草稿 1 份（參考文獻 ' + nRef + ' 筆）、引用文獻全文 ' + usableSrc.length + ' 份可比對。';
     $('#upload-hint').textContent = hint;
-    $('#btn-next').disabled = !(okDraft && okSrc) || busy.length > 0;
-    $('#btn-apa-only').disabled = !okDraft || busy.length > 0;
+    const next = $('#btn-next'), apaBtn = $('#btn-apa-only');
+    next.disabled = !(okDraft && okSrc) || busy.length > 0;
+    next.title = okDraft && !okSrc ? '相似比對需要至少一份引用文獻的全文' : '';
+    apaBtn.disabled = !okDraft || busy.length > 0;
+    next.classList.toggle('primary', okSrc || !okDraft);
+    apaBtn.classList.toggle('primary', okDraft && !okSrc);
     renderSteps();
   }
 
@@ -288,7 +426,7 @@
     if (state.running) return;
     if (!state.draft || state.draft.status === 'failed') { toast('請先加入可擷取文字的論文草稿。'); goto('upload'); return; }
     const usable = state.sources.filter(s => s.status !== 'failed' && !s.dupOfDraft);
-    if (!usable.length) { toast('請至少加入一份可擷取文字的參考文獻。'); goto('upload'); return; }
+    if (!usable.length) { toast('相似比對需要引用文獻的全文：請至少加入一份可擷取文字的檔案。'); goto('upload'); return; }
     readSettings();
     if (state.settings.scope === 'chapters' && !state.settings.chapters.length) { toast('請至少勾選一個章節，或改選「全文」。'); return; }
     state.running = true;
@@ -572,10 +710,9 @@
   }
 
   /* ---------- 對話框 ---------- */
-  let pasteRole = 'source';
-  function openPaste(role) {
-    pasteRole = role;
-    $('#dlg-paste-title').textContent = role === 'draft' ? '貼上論文草稿' : '貼上參考文獻';
+  function openPaste() {
+    const role = state.draft ? 'source' : 'draft';
+    $$('input[name="paste-role"]').forEach(r => { r.checked = r.value === role; });
     $('#paste-name').value = '';
     $('#paste-text').value = '';
     const dlg = $('#dlg-paste');
@@ -605,7 +742,7 @@
   }
 
   function openFeatures() {
-    const on = ['上傳 PDF／DOCX／TXT 與貼上文字，在本機擷取', '掃描檔、亂碼、頁碼無法確認的提示', '保留檔名、章節、段落與頁碼（PDF 頁序與版面頁碼）',
+    const on = ['上傳 PDF／DOCX／TXT 與貼上文字，在本機擷取', '草稿與引用文獻全文放在同一處，自動分辨草稿；參考文獻列表直接從草稿讀取','掃描檔、亂碼、頁碼無法確認的提示', '保留檔名、章節、段落與頁碼（PDF 頁序與版面頁碼）',
       '逐字重合比對', '片語重合／局部改寫比對（含調整語序）', '常見用語、方法章與固定術語降低排序權重', '左右對照與標亮',
       '引註檢查（同句、前後句、同段）', '直接引語檢查（引註、頁碼、在來源中的位置）', '文內引註與參考文獻雙向核對',
       '逐筆標記處理狀態與審閱註記', 'CSV 匯出（審閱清單、比對摘要）', '清除文件與結果、選擇性保存在本機'];
@@ -642,8 +779,8 @@
       note.textContent = '以檔案方式開啟時，瀏覽器不允許自動讀取範例；請從 test-docs 資料夾把檔案拖曳進來。';
       return;
     }
-    if ((state.draft || state.sources.length) && !(await confirmBox('載入範例會取代目前的草稿與參考文獻，確定嗎？', '載入範例'))) return;
-    state.draft = null; state.sources = []; state.raw.clear(); state.keyInput.clear(); state.results = null; state.stale = false;
+    if ((state.draft || state.sources.length) && !(await confirmBox('載入範例會取代目前的草稿與引用文獻全文，確定嗎？', '載入範例'))) return;
+    state.draft = null; state.sources = []; state.raw.clear(); state.keyInput.clear(); state.results = null; state.stale = false; state.draftPinned = false;
     renderUpload();
     note.textContent = '載入中…';
     try {
@@ -656,7 +793,7 @@
       };
       await get(d.draft, 'draft');
       for (const s of d.sources) await get(s, 'source');
-      note.textContent = '已載入情境 ' + sc + '。' + (d.view === 'apa' ? '可按「只檢查 APA 格式」，或先完成比對再到第 5 步。' : '');
+      note.textContent = '已載入情境 ' + sc + '。' + (d.view === 'apa' ? '可按「檢查引註與 APA 格式」，或先完成比對再到第 5 步。' : '');
     } catch (e) {
       note.textContent = '無法載入範例：' + e.message;
     }
@@ -664,7 +801,7 @@
 
   async function clearAll() {
     if (!(await confirmBox('這會從畫面與這個瀏覽器中刪除所有上傳的文件、比對結果、審閱標記、工作稿、段落草稿、APA 檢查的處理狀態與規範設定、保存的進度與 AI 金鑰（無法復原）。若需要保留，請先匯出 CSV 或 Word 檔。', '全部清除'))) return;
-    state.draft = null; state.sources = []; state.raw.clear(); state.keyInput.clear(); state.results = null; state.stale = false;
+    state.draft = null; state.sources = []; state.raw.clear(); state.keyInput.clear(); state.results = null; state.stale = false; state.draftPinned = false;
     state.reviews.clear(); state.settings = M.defaultSettings(); state.persist = false;
     if (T.workspace) T.workspace.reset();
     if (T.apaview) T.apaview.reset();
@@ -760,7 +897,8 @@
           goto(v);
           break;
         }
-        case 'paste': openPaste(a.getAttribute('data-role')); break;
+        case 'paste': openPaste(); break;
+        case 'make-draft': promoteToDraft(a.getAttribute('data-id')); break;
         case 'preview': openPreview(a.getAttribute('data-id')); break;
         case 'remove': removeDoc(a.getAttribute('data-id')); break;
         case 'run': runComparison(); break;
@@ -780,16 +918,17 @@
       }
     });
 
-    // 檔案選擇與拖放
+    // 檔案選擇與拖放：草稿與引用文獻全文放在同一處，系統自動分辨
     $$('.dropzone').forEach(z => {
       const input = $('input[type=file]', z);
-      const role = z.getAttribute('data-role');
-      input.addEventListener('change', () => { addFiles(input.files, role); input.value = ''; });
+      input.addEventListener('change', () => { const picked = Array.from(input.files || []); input.value = ''; addFiles(picked); });
       z.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
       z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('drag'); });
       z.addEventListener('dragleave', () => z.classList.remove('drag'));
-      z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('drag'); addFiles(e.dataTransfer.files, role); });
+      z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('drag'); addFiles(e.dataTransfer.files); });
     });
+    // 參考文獻列表展開與否，重新繪製時保留
+    document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('ref-panel')) state.refPanelOpen = e.target.open; }, true);
     // 避免檔案拖到頁面其他地方時瀏覽器直接開啟它
     window.addEventListener('dragover', e => e.preventDefault());
     window.addEventListener('drop', e => e.preventDefault());
@@ -799,7 +938,9 @@
       if (dlg.returnValue !== 'ok') return;
       const text = $('#paste-text').value;
       if (!text.trim()) { toast('沒有貼上任何文字。'); return; }
-      addPasted(text, $('#paste-name').value.trim() || (pasteRole === 'draft' ? '貼上的草稿' : '貼上的文字 ' + (state.sources.length + 1)), pasteRole);
+      const checked = $('input[name="paste-role"]:checked');
+      const role = checked ? checked.value : 'source';
+      addPasted(text, $('#paste-name').value.trim() || (role === 'draft' ? '貼上的草稿' : '貼上的文字 ' + (state.sources.length + 1)), role);
     });
 
     // 來源的作者／年份

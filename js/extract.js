@@ -857,7 +857,13 @@
     doc.textHash = tu.hash32(doc.paragraphs.map(p => p.text).join('\n'));
     if (doc.integrity && doc.integrity.hiddenChars) warn(doc, 'warn', 'hidden-chars', '文字中有 ' + doc.integrity.hiddenChars + ' 個零寬或隱藏控制字元；比對時已忽略，不影響相似比例。');
     if (doc.integrity && doc.integrity.confusableWords && doc.integrity.confusableWords.length) warn(doc, 'warn', 'confusable', '有英文詞混用了外形相似的西里爾／希臘字母（例如：' + doc.integrity.confusableWords.slice(0, 3).join('、') + '）；比對時已還原為一般字母。');
-    if (doc.role === 'draft' && doc.status !== 'failed' && doc.headingMode === 'pattern' && doc.chapters.length <= 1) {
+    roleNotes(doc);
+  }
+
+  /** 依文件目前的角色（草稿或來源）加上或移除只和草稿有關的提示；自動分辨或手動更換角色後也要呼叫 */
+  function roleNotes(doc) {
+    doc.warnings = doc.warnings.filter(w => w.code !== 'no-chapters');
+    if (doc.role === 'draft' && doc.status !== 'failed' && doc.headingMode === 'pattern' && (doc.chapters || []).length <= 1) {
       warn(doc, 'info', 'no-chapters', '未偵測到章節標題，只能比對全文。可在 Word 使用「標題 1／標題 2」樣式，或以「第一章」「1. Introduction」等格式開頭。');
     }
   }
@@ -884,7 +890,7 @@
   }
 
   const api = {
-    extractFile, extractPasted, extractTxtBytes, extractDocx, extractPdf, decodeText, paragraphsFromPlain,
+    extractFile, extractPasted, extractTxtBytes, extractDocx, extractPdf, decodeText, paragraphsFromPlain, roleNotes,
     xmlEach, parseAttrs, decodeEntities, parseStyles, effectivePPr, effectiveRPr, joinLines, compactPages,
     setPdfjs(lib) { pdfjsOverride = lib; }, setBaseUrl(u) { baseUrl = u; }, ScriptCMapReaderFactory,
   };

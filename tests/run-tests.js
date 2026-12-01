@@ -393,9 +393,49 @@ async function phase3() {
   ok(log.includes('已套用') && log.includes('段落改寫'), 'APA 變更紀錄 CSV（含段落改寫）');
 }
 
+// 上傳：草稿與引用文獻全文放在同一處，自動分辨哪一份是草稿
+async function uploadRoles() {
+  const cit = T.citations;
+  const src = p => H.load(p, 'source');
+  const aNames = ['林志明_2019_國中學生英語學習動機之探討.pdf', '掃描檔範例_無文字層.pdf', '草稿_國中英語學習動機研究.docx',
+    '陳雅婷、王建國_2021_自我調整學習策略與英語閱讀理解.docx', 'Harper_2018_Sustaining_Motivation.pdf'];
+  const aDocs = [];
+  for (const n of aNames) aDocs.push(await src(A + n));
+  const draftA = aDocs[2];
+  const rA = cit.rankDrafts(aDocs);
+  ok(rA[0].doc === draftA && rA[0].cites === 3 && rA.length === 4, '上傳：情境 A 五份一起放入，認出論文草稿（掃描檔不列入候選）', rA.map(r => r.doc.name + '=' + r.score).join('，'));
+  const anon = aDocs.map((d, i) => Object.assign({}, d, { name: 'file' + i + '.' + d.format }));
+  ok(cit.rankDrafts(anon)[0].doc === anon[2], '上傳：檔名沒有「草稿」字樣，也依參考文獻列表認出草稿');
+  const bDocs = [await src(B + 'Harper_2018_Sustaining_Motivation.pdf'), await src(B + 'Okafor_Lindqvist_2020_SRL_review.txt'), await src(B + 'draft_peer_feedback_thesis.txt')];
+  const cDraft = await src(C + 'draft_apa_check_thesis.docx');
+  const rB = cit.rankDrafts(bDocs), rC = cit.rankDrafts([bDocs[1], cDraft, bDocs[0]]);
+  ok(rB[0].doc === bDocs[2] && rC[0].doc === cDraft && rB.find(r => r.doc === bDocs[1]).cites === 1,
+    '上傳：情境 B、C 的來源之間互相引用（Okafor 引用 Harper），仍認出草稿', rB.map(r => r.doc.name + '=' + r.score).join('，'));
+  // 引用文獻全文對應到草稿參考文獻列表的條目
+  const keyOf = s => cit.keyFromReferences(cit.headText(s), draftA.refEntries) || cit.keyFromFilename(s.name);
+  const idx = [aDocs[0], aDocs[3], aDocs[4]].map(s => cit.refIndexOf(keyOf(s), draftA.refEntries));
+  ok(idx.every(i => i >= 0) && new Set(idx).size === 3 && draftA.refEntries[idx[2]].raw.startsWith('Harper'), '上傳：引用文獻全文對應到草稿參考文獻列表的條目', JSON.stringify(idx));
+  ok(cit.refIndexOf(cit.keyFromInput('Okafor & Lindqvist, 2020'), cDraft.refEntries) >= 0 && cit.refIndexOf(cit.keyFromInput('Nobody, 2001'), cDraft.refEntries) === -1,
+    '上傳：手動輸入的作者年份也能對應；列表中沒有的作者回傳 -1');
+  // 同一份草稿的新版本（例如 APA 修正版）
+  const c = await H.load(C + 'draft_apa_check_thesis.docx', 'draft');
+  const auto = T.apa.check(c, {}).issues.filter(x => x.mode === 'auto');
+  const v2 = await reload((await T.docxwriter.exportDocx(c, new Map(), { fixes: auto.map(x => ({ id: x.id, fix: x.fix })) })).bytes, 'v2.docx');
+  ok(cit.sameWork(c, v2) && !cit.sameWork(c, bDocs[0]) && !cit.sameWork(c, bDocs[1]) && !cit.sameWork(draftA, aDocs[0]) && !cit.sameWork(draftA, c),
+    '上傳：認出同一份草稿的新版本，不會把引用文獻或另一份論文當成新版本');
+  // 改變角色時，只和草稿有關的提示跟著更新
+  const t = T.extract.extractPasted('第一段文字，內容不長。\n\n第二段文字，也不長。', '貼上的文字', 'source');
+  const noChap = () => t.warnings.some(w => w.code === 'no-chapters');
+  const before = noChap();
+  t.role = 'draft'; T.extract.roleNotes(t);
+  const asDraft = noChap();
+  t.role = 'source'; T.extract.roleNotes(t);
+  ok(!before && asDraft && !noChap(), '上傳：改為草稿或改回來源時，「未偵測到章節」提示跟著加上或移除');
+}
+
 (async () => {
   const t0 = Date.now();
-  for (const [name, fn] of [['單元測試', unit], ['情境 A', scenarioA], ['情境 B', scenarioB], ['第二階段', phase2], ['舊式 PDF', legacyPdf], ['第三階段 APA', phase3]]) {
+  for (const [name, fn] of [['單元測試', unit], ['情境 A', scenarioA], ['情境 B', scenarioB], ['第二階段', phase2], ['舊式 PDF', legacyPdf], ['第三階段 APA', phase3], ['上傳自動分辨', uploadRoles]]) {
     try { await fn(); } catch (e) { fail++; failures.push(name + ' 發生例外：' + (e && e.stack || e)); }
   }
   console.log('\n通過 ' + pass + ' 項，失敗 ' + fail + ' 項（' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒）');
