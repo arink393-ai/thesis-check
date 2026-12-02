@@ -158,6 +158,66 @@
     });
   }
 
+  // 改成小寫也不會判斷錯的虛詞（冠詞、對等連接詞、幾乎只當介系詞用的短字）；
+  // up、off、on、in、so、yet 可能是副詞或片語動詞的一部分（例如 Speaking Up），不列入
+  const SURE_MINOR = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'as', 'at', 'by', 'of', 'per', 'to', 'via', 'vs']);
+
+  /** 每字大寫的修改是否確定：只把確定的虛詞改小寫，其餘只是把字首改大寫。 */
+  function titleCaseSafe(before, after) {
+    if (/\bet\.?\s*al\b/i.test(before)) return false;
+    const bw = String(before).match(WORD_RE) || [], aw = String(after).match(WORD_RE) || [];
+    if (bw.length !== aw.length) return false;
+    for (let i = 0; i < bw.length; i++) {
+      if (bw[i] === aw[i]) continue;
+      if (aw[i] === bw[i].toLowerCase()) { if (!SURE_MINOR.has(aw[i])) return false; continue; }
+      if (aw[i] !== capFirst(bw[i])) return false;
+    }
+    return true;
+  }
+
+  /** 全文中以小寫出現過的英文字（一般字的證據），以及只在句中以大寫出現的字（專有名詞的證據）。 */
+  function wordEvidence(ctx) {
+    if (ctx.wordEv) return ctx.wordEv;
+    const lower = new Set(), proper = new Set();
+    for (const p of ctx.doc.paragraphs) {
+      const t = p.text;
+      const re = /[A-Za-z][A-Za-z'’]*/g;
+      let m;
+      while ((m = re.exec(t))) {
+        const w = m[0];
+        if (/^[a-z]/.test(w)) { lower.add(w.toLowerCase()); continue; }
+        if (p.kind !== 'body' || isAcronymish(w)) continue;
+        const before = t.slice(0, m.index).replace(/\s+$/, '');
+        if (!before || /[.!?:;"“”'‘’(（\[—–-]$/.test(before)) continue;
+        proper.add(w.toLowerCase());
+      }
+    }
+    ctx.wordEv = { lower, proper };
+    return ctx.wordEv;
+  }
+
+  /** 依全文用字轉成句首大寫：在文中以小寫出現過的字改小寫，只以大寫出現的字視為專有名詞保留；兩者都沒有的字列為無法判斷。 */
+  function sentenceCaseEv(ctx, t) {
+    const ev = wordEvidence(ctx);
+    const unsure = [];
+    let first = true, afterColon = false;
+    const text = String(t).replace(WORD_RE, w => {
+      if (/^[:?!]$/.test(w)) { afterColon = true; return w; }
+      const lw = w.toLowerCase();
+      let out;
+      if (isAcronymish(w)) out = w;
+      else if (first || afterColon) out = capFirst(w);
+      else if (PROPER.has(lw)) out = capFirst(lw);
+      else if (!/^[A-Z]/.test(w)) out = w;
+      else if (ev.lower.has(lw)) out = lw;
+      else if (ev.proper.has(lw)) out = w;
+      else { out = lw; unsure.push(w); }
+      first = false; afterColon = false;
+      return out;
+    });
+    return { text, unsure };
+  }
+
   /** APA 句首大寫：只有第一個字、冒號後第一個字、專有名詞與縮寫大寫。 */
   function sentenceCase(t) {
     let first = true, afterColon = false;
@@ -416,7 +476,7 @@
     const r = all[0];
     const text = lang === 'zh' ? a.names[0] + '、' + r.surnames[1] : a.names[0] + ' & ' + r.surnames[1];
     citeIssue(ctx, p, 'cite-two-etal', '兩位作者的文獻不用 et al.', gs, ge, [{ start: pt.authorS, end: pt.authorE, text }],
-      'APA 7：兩位作者的文獻每次都寫出兩位作者。參考文獻列表中對應的條目有兩位作者：' + clip(r.e.raw, 70) + '（第二位作者取自你的參考文獻列表，請確認）。', { safe: false });
+      'APA 7：兩位作者的文獻每次都寫出兩位作者。參考文獻列表中只有這一筆同作者、同年份的條目，而且有兩位作者：' + clip(r.e.raw, 70) + '（第二位作者取自你的參考文獻列表）。', { safe: true });
   }
 
   function suffixCheck(ctx, p, years, key, gs, ge) {
@@ -548,8 +608,11 @@
     const hasDate = /(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s*(?:19|20)\d{2}/i.test(inner) ||
       /(?:19|20)\d{2}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?/.test(inner);
     if (!hasDate) {
+      const sur = String(c.authorRaw || '').split(/\s+/).pop();
+      const pe = sur ? (ctx.doc.refEntries || []).find(e => e.personal && e.raw.indexOf(sur) >= 0) : null;
       add(ctx, 'cite', 'cite-personal', { paraIdx: p.idx, title: '個人通訊缺少完整日期', before: c.text, pending: ['通訊日期'], level: 'info', hl: [{ s: c.groupStart, e: c.groupEnd }], pos: c.groupStart,
-        reason: 'APA 7：個人通訊只寫文內引註（不列入參考文獻），格式為（名字縮寫. 姓氏, personal communication, 月 日, 年），例如 (K. Brennan, personal communication, March 5, 2024)。請補上實際日期。' });
+        reason: 'APA 7：個人通訊只寫文內引註（不列入參考文獻），格式為（名字縮寫. 姓氏, personal communication, 月 日, 年），例如 (K. Brennan, personal communication, March 5, 2024)。請補上實際日期。' +
+          (pe ? '參考文獻列表中原本有這筆：「' + clip(pe.raw, 70) + '」，可對照其中的日期（系統不代填）。' : '') });
     }
   }
 
@@ -598,13 +661,46 @@
             reason: 'APA 7：直接引語要標示頁碼（p. 23、pp. 23–24），沒有頁碼的資料可用段落（para. 4）或章節名稱。附近的引註：' + authored.map(c => c.text.trim()).join('、') + '。' + hint });
         }
         if (!isBlock && lang === 'en' && q.words >= 40) {
-          add(ctx, 'quote', 'quote-long', { paraIdx: p.idx, title: '40 字以上的引文應改為區塊引文', before: shown, hl: [{ s: q.start, e: q.end }], pos: q.start,
-            reason: 'APA 7：40 個英文字以上的引文改成獨立段落（區塊引文）：整段左側縮排 1.27 公分（0.5 吋）、不加引號，引註放在最後的標點之後。這需要拆段，請在 Word 中調整。' });
+          const bf = blockQuoteFix(ctx, p, q);
+          add(ctx, 'quote', 'quote-long', { paraIdx: p.idx, title: '40 字以上的引文應改為區塊引文', before: shown, after: bf ? bf.preview : '', fix: bf ? bf.fix : null, safe: false, hl: [{ s: q.start, e: q.end }], pos: q.start,
+            reason: 'APA 7：40 個英文字以上的引文改成獨立段落（區塊引文）：整段左側縮排 ' + lenLabel(ctx.rules.blockIndent) + '、不加引號，引註放在最後的標點之後。' +
+              (bf ? '加入修正版會把這段拆開：引文前的文字留在原段，引文改為區塊引文' + (bf.hasAfter ? '，引文後的文字另起一段（第一行不縮排）' : '') + '。拆段會改變段落結構，請看過再加入。'
+                : '這段的寫法（例如引文後還接著同一句的文字）無法自動拆段，請在 Word 中調整。') });
         }
         if (isBlock) checkBlock(ctx, p, lang);
         if (!isBlock && lang === 'en') checkQuotePeriod(ctx, p, q);
       }
     }
+  }
+
+  /** 把句中的長引文拆成區塊引文：引文前的文字、區塊引文（去引號、句點在引註前）、引文後的文字。無法確定時回傳 null。 */
+  function blockQuoteFix(ctx, p, q) {
+    if (!ctx.isDocx || q.innerStart === undefined || q.innerEnd === undefined) return null;
+    const t = p.text;
+    const innerT = t.slice(q.innerStart, q.innerEnd).replace(/\s+$/, '');
+    if (!innerT) return null;
+    const innerEndT = q.innerStart + innerT.length;
+    let k = q.end;
+    while (k < t.length && /\s/.test(t[k])) k++;
+    const cite = (p.citations || []).find(c => c.groupStart === k && ['paren', 'locator', 'year-only', 'personal'].includes(c.kind));
+    let blockEnd = q.end;
+    if (cite) { blockEnd = cite.groupEnd; k = cite.groupEnd; while (k < t.length && /\s/.test(t[k])) k++; }
+    // 引文（與引註）之後只能是句點或段落結尾，否則句子還沒結束，不拆
+    if (k < t.length && t[k] === '.') k++;
+    else if (k < t.length && !/^[A-Z“"(]/.test(t.slice(k).trim())) return null;
+    const afterS = k + (t.slice(k).length - t.slice(k).replace(/^\s+/, '').length);
+    const afterE = t.replace(/\s+$/, '').length;
+    const lead = t.slice(0, q.start).replace(/\s+$/, '');
+    const endsPunct = /[.!?]$/.test(innerT);
+    const ed = [{ start: innerEndT, end: q.end, text: endsPunct ? '' : '.' }];
+    const split = [];
+    if (lead.trim()) split.push({ start: t.length - t.replace(/^\s+/, '').length, end: lead.length });
+    split.push({ start: q.innerStart, end: blockEnd, edits: ed, pPr: { ind: indSpec(ctx, p, ctx.rules.blockIndent, 'left') } });
+    const hasAfter = afterS < afterE;
+    if (hasAfter) split.push({ start: afterS, end: afterE, pPr: { ind: indSpec(ctx, p, { value: 0, unit: 'cm' }, 'first') } });
+    const blockText = applyEdits(t, ed, q.innerStart, blockEnd);
+    const preview = (lead.trim() ? lead.trim() + '\n' : '') + '［區塊引文］' + blockText + (hasAfter ? '\n' + t.slice(afterS, afterE) : '');
+    return { fix: { paras: [{ idx: p.idx, split }] }, preview, hasAfter };
   }
 
   function checkBlock(ctx, p, lang) {
@@ -785,8 +881,13 @@
     const titleS = e.title && yearEnd > 0 ? t.indexOf(e.title, yearEnd) : -1;
     const titleE = titleS >= 0 ? titleS + e.title.length : -1;
     if (!zh && titleS >= 0 && looksTitleCase(e.title)) {
-      refIssue(ctx, p, 'ref-title-case', '標題應使用句首大寫', titleS, titleE, [{ start: titleS, end: titleE, text: sentenceCase(e.title) }],
-        'APA 7：參考文獻中文章、書籍、報告等的標題用「句首大寫」（只有第一個字、冒號後第一個字與專有名詞大寫）；期刊名稱才用每字大寫。系統可能把專有名詞改成小寫，請確認後再套用。', { safe: false });
+      const sc = sentenceCaseEv(ctx, e.title);
+      if (sc.text !== e.title) {
+        refIssue(ctx, p, 'ref-title-case', '標題應使用句首大寫', titleS, titleE, [{ start: titleS, end: titleE, text: sc.text }],
+          'APA 7：參考文獻中文章、書籍、報告等的標題用「句首大寫」（只有第一個字、冒號後第一個字與專有名詞大寫）；期刊名稱才用每字大寫。' +
+            (sc.unsure.length ? '系統無法確定這些字是不是專有名詞：' + sc.unsure.join('、') + '，請確認後再套用。' : '改成小寫的字在你的論文中都以小寫出現過，不是專有名詞；只在句中以大寫出現的字視為專有名詞，保留大寫。'),
+          { safe: !sc.unsure.length });
+      }
     }
     // 期刊
     const srcS = titleE >= 0 ? t.indexOf(e.source, titleE) : -1;
@@ -1033,6 +1134,41 @@
 
   /* ================= 雙向核對 ================= */
 
+  /** 刪除一筆參考文獻：條目必須獨占一段，而且整段就是這筆條目。 */
+  function removeEntryFix(doc, e) {
+    const span = entrySpan(doc, e);
+    if (!span || span.p.text.trim() !== e.raw.trim()) return null;
+    return { paras: [{ idx: e.paraIdx, remove: true }] };
+  }
+
+  /** 文內引註的年份或作者拼法依參考文獻中唯一的對應條目修正（文中每一處都改）；位置不明確時回傳 null。 */
+  function alignCiteFix(ctx, cites, r, kind, entries) {
+    if (!r.candidates || r.candidates.length !== 1) return null;
+    const c = r.cite;
+    const e = entries[r.candidates[0]];
+    if (kind === 'spelling' && (c.lang !== 'en' || !e.first || !c.first)) return null;
+    const find = kind === 'year' ? c.year : c.first;
+    const repl = kind === 'year' ? e.year : e.first;
+    if (!find || !repl || find === repl) return null;
+    const same = cites.filter(x => (x.kind === 'paren' || x.kind === 'narrative') && (x.firstNorm || x.first) === (c.firstNorm || c.first) && x.year === c.year);
+    const paras = new Map();
+    for (const x of same) {
+      const p = ctx.doc.paragraphs[x.paraIdx];
+      let lo, hi;
+      if (kind === 'year') { lo = x.kind === 'paren' && x.partStart !== undefined ? x.partStart : x.groupStart; hi = x.groupEnd; }
+      else if (x.kind === 'narrative') { lo = x.start; hi = x.groupStart; }
+      else { lo = x.partStart !== undefined ? x.partStart : x.groupStart; hi = x.groupEnd; }
+      const seg = p.text.slice(lo, hi);
+      const i = seg.indexOf(find);
+      if (i < 0 || seg.indexOf(find, i + 1) >= 0) return null;
+      if (!paras.has(x.paraIdx)) paras.set(x.paraIdx, []);
+      paras.get(x.paraIdx).push({ start: lo + i, end: lo + i + find.length, text: repl });
+    }
+    if (!paras.size) return null;
+    const to = c.text.trim().replace(find, repl);
+    return { fix: { paras: [...paras].map(([idx, edits]) => ({ idx, edits })) }, after: to, to, n: same.length };
+  }
+
   function checkCross(ctx) {
     const doc = ctx.doc;
     const entries = doc.refEntries || [];
@@ -1048,25 +1184,30 @@
     const cc = cit.crossCheck(cites, entries);
     for (const r of cc.missing) {
       const c = r.cite;
-      const p = doc.paragraphs[c.paraIdx];
       const kind = r.kindOf === 'year' ? 'year' : (r.kindOf === 'spelling' ? 'spelling' : 'missing');
+      const al = kind !== 'missing' ? alignCiteFix(ctx, cites, r, kind, entries) : null;
       add(ctx, 'cross', 'cross-' + kind, {
         paraIdx: c.paraIdx, title: { year: '年份與參考文獻不一致', spelling: '作者拼法可能不一致', missing: '文內引註在參考文獻中找不到' }[kind],
-        before: c.text.trim(), hl: [{ s: Math.min(c.start, c.groupStart), e: c.groupEnd }], pos: c.start, key: kind + '|' + (c.firstNorm || c.first) + '|' + c.year,
+        before: c.text.trim(), after: al ? al.after : '', fix: al ? al.fix : null, safe: false,
+        hl: [{ s: Math.min(c.start, c.groupStart), e: c.groupEnd }], pos: c.start, key: kind + '|' + (c.firstNorm || c.first) + '|' + c.year,
         pending: kind === 'missing' ? ['參考文獻條目'] : (kind === 'year' ? ['正確年份'] : ['作者拼法']),
         reason: '文內引註「' + c.text.trim() + '」' + (r.count > 1 ? '（文中出現 ' + r.count + ' 次）' : '') + '在參考文獻列表中找不到相同作者與年份的條目。' + (r.hint ? r.hint + '。' : '') +
-          '請依你讀過的文獻補上或更正（系統不會代填作者、年份、頁碼或 DOI）。' + (p ? '' : ''),
+          (al ? '加入修正版會依參考文獻列表，把文中' + (al.n > 1 ? '這 ' + al.n + ' 處' : '這個') + '引註改成「' + al.to + '」；如果是參考文獻寫錯了，請不要加入，改修正參考文獻。'
+            : '請依你讀過的文獻補上或更正（系統不會代填作者、年份、頁碼或 DOI）。'),
       });
     }
     for (const r of cc.uncited) {
       const e = r.entry;
-      add(ctx, 'cross', 'cross-uncited', { paraIdx: e.paraIdx, title: '參考文獻沒有在正文引用', before: clip(e.raw, 140), key: tu.hash32(e.raw), pos: 0,
-        reason: 'APA 7：參考文獻只列正文引用過的文獻。請確認是否漏了文內引註（也可能是作者拼法或年份寫得不一樣），或從列表中刪除。' });
+      const rm = removeEntryFix(doc, e);
+      add(ctx, 'cross', 'cross-uncited', { paraIdx: e.paraIdx, title: '參考文獻沒有在正文引用', before: clip(e.raw, 140), after: rm ? '從參考文獻列表刪除這筆' : '', fix: rm, safe: false, key: tu.hash32(e.raw), pos: 0,
+        reason: 'APA 7：參考文獻只列正文引用過的文獻。請確認是否漏了文內引註（也可能是作者拼法或年份寫得不一樣），或從列表中刪除。' +
+          (rm ? '加入修正版會刪除這筆條目；如果其實是漏了文內引註，請不要加入，改在正文補上引註。' : '') });
     }
     for (const r of cc.personalInRefs) {
       const e = r.entry;
-      add(ctx, 'cross', 'cross-personal', { paraIdx: e.paraIdx, title: '個人通訊不列入參考文獻', before: clip(e.raw, 140), key: tu.hash32(e.raw), pos: 0,
-        reason: 'APA 7 例外：個人通訊（訪談、電子郵件、私人對話等無法查證的資料）只寫文內引註，不列入參考文獻。' });
+      const rm = removeEntryFix(doc, e);
+      add(ctx, 'cross', 'cross-personal', { paraIdx: e.paraIdx, title: '個人通訊不列入參考文獻', before: clip(e.raw, 140), after: rm ? '從參考文獻列表刪除這筆' : '', fix: rm, safe: !!rm, key: tu.hash32(e.raw), pos: 0,
+        reason: 'APA 7 例外：個人通訊（訪談、電子郵件、私人對話等無法查證的資料）只寫文內引註，不列入參考文獻。' + (rm ? '刪除的條目會記在變更紀錄 CSV 中。' : '') });
     }
     for (const r of cc.suffixIssues) {
       const list = r.indexes.map(i => entries[i]);
@@ -1195,7 +1336,14 @@
       return;
     }
     if (!withPage.some(h => h.kind === wantKind)) {
-      add(ctx, 'layout', 'page-number-place', { title: '頁碼位置', before: '頁碼在' + (wantKind === 'header' ? '頁尾' : '頁首'), after: where, key: 'page-number-place', reason: why + '移動頁碼需要調整頁首頁尾，請在 Word 中修改。' });
+      const s0 = (d.sections || [])[0];
+      const hasDefault = !!(s0 && (wantKind === 'header' ? s0.headers : s0.footers).some(r => r.type === 'default'));
+      const from = [...new Set(withPage.filter(h => h.kind !== wantKind && h.path).map(h => h.path))];
+      const fix = !hasDefault && from.length ? { pageNumber: { kind: wantKind, jc: wantJc[0], moveFrom: from } } : null;
+      const other = wantKind === 'header' ? '頁尾' : '頁首';
+      add(ctx, 'layout', 'page-number-place', { title: '頁碼位置', before: '頁碼在' + other, after: where, key: 'page-number-place', fix, safe: false,
+        reason: why + (fix ? '加入修正版會移除原本' + other + '的頁碼，改在' + where + '加入自動頁碼。原本那一行除了頁碼還有其他文字（例如校名）時，系統會放棄並保留原樣。'
+          : '這份文件已有' + (wantKind === 'header' ? '頁首' : '頁尾') + '內容，為避免覆蓋，請在 Word 中調整頁碼位置。') });
       return;
     }
     const mis = withPage.filter(h => h.kind === wantKind && h.jc && !wantJc.includes(h.jc));
@@ -1233,19 +1381,52 @@
     return null;
   }
 
+  /** 把跳級的標題（連同它底下的標題）提升到應有的層級。只處理英文、使用標題樣式且沒有編號的標題。 */
+  function promoteFix(ctx, heads, i, target) {
+    if (!ctx.isDocx || ctx.lang !== 'en') return null;
+    const h0 = heads[i];
+    const delta = h0.heading.level - target;
+    const list = [];
+    for (let k = i; k < heads.length; k++) {
+      const h = heads[k];
+      if (k > i && h.heading.level < h0.heading.level) break;
+      if (h.heading.kind !== 'style' || h.refHeading || headingNumber(h.text.trim())) return null;
+      const nl = h.heading.level - delta;
+      const sid = headingStyleId(ctx.styles, nl);
+      if (!sid) return null;
+      list.push({ h, nl, sid });
+    }
+    const apa = ctx.rules.headingFormat === 'apa';
+    const paras = list.map(({ h, nl, sid }) => {
+      const t = h.text, s = t.length - t.replace(/^\s+/, '').length, e = t.replace(/\s+$/, '').length;
+      const x = { idx: h.idx, pPr: { pStyle: sid } };
+      if (apa && nl <= 3) {
+        x.pPr.jc = nl === 1 ? 'center' : 'left';
+        // prio 1：和同一個標題原本層級的格式修正同時套用時，以新層級的格式為準
+        x.styles = [{ start: s, end: e, set: { b: true, i: nl === 3 }, prio: 1 }];
+      }
+      return x;
+    });
+    return { fix: { paras }, n: list.length };
+  }
+
   function checkHeadings(ctx) {
     const doc = ctx.doc;
     const heads = doc.paragraphs.filter(p => p.kind === 'heading' && p.heading && p.heading.level >= 1 && !p.inTable);
     // 跳級
     let prev = 0;
-    for (const h of heads) {
+    heads.forEach((h, hi) => {
       const lv = h.heading.level;
       if (prev && lv > prev + 1) {
-        add(ctx, 'heading', 'heading-skip', { paraIdx: h.idx, title: '標題層級跳級', before: '第 ' + prev + ' 級 → 第 ' + lv + ' 級：「' + clip(h.text.trim(), 30) + '」', pos: 0,
-          reason: 'APA 7：標題層級依序使用，第 ' + prev + ' 級之下應先用第 ' + (prev + 1) + ' 級。請確認這個標題的層級，或補上中間的標題。' });
+        const pf = promoteFix(ctx, heads, hi, prev + 1);
+        add(ctx, 'heading', 'heading-skip', { paraIdx: h.idx, title: '標題層級跳級', before: '第 ' + prev + ' 級 → 第 ' + lv + ' 級：「' + clip(h.text.trim(), 30) + '」',
+          after: pf ? '改為第 ' + (prev + 1) + ' 級' + (pf.n > 1 ? '（連同底下的 ' + (pf.n - 1) + ' 個標題各提升一級）' : '') : '', fix: pf ? pf.fix : null, safe: false, pos: 0,
+          reason: 'APA 7：標題層級依序使用，第 ' + prev + ' 級之下應先用第 ' + (prev + 1) + ' 級。' +
+            (pf ? '加入修正版會把這個標題改為第 ' + (prev + 1) + ' 級（標題樣式與格式一併調整）；如果其實是漏了中間的標題，請不要加入，改在 Word 中補上。'
+              : '請確認這個標題的層級，或補上中間的標題。') });
       }
       prev = lv;
-    }
+    });
     // 編號連續
     const last = new Map();
     const stack = [];
@@ -1269,12 +1450,17 @@
     // 沒有使用 Word 標題樣式
     const plain = heads.filter(h => h.heading.kind !== 'style' && h.heading.kind !== 'title');
     if (plain.length) {
-      const items = plain.map(h => ({ idx: h.idx, sid: headingStyleId(ctx.styles, Math.min(9, h.heading.level)) }));
+      const items = plain.map(h => ({ idx: h.idx, lv: Math.min(9, h.heading.level), sid: headingStyleId(ctx.styles, Math.min(9, h.heading.level)) }));
       const ok = items.filter(x => x.sid);
+      // 文件中其他同級標題已經使用同一個樣式：套用後外觀會和它們一致，不需要再確認
+      const used = new Set(heads.filter(h => h.heading.kind === 'style').map(h => Math.min(9, h.heading.level) + '|' + h.styleId));
+      const consistent = ok.length === items.length && ok.every(x => used.has(x.lv + '|' + x.sid));
       add(ctx, 'heading', 'heading-nostyle', {
         paraIdx: plain[0].idx, title: '標題沒有使用 Word 標題樣式', loc: '共 ' + plain.length + ' 個（' + plain.slice(0, 5).map(h => '「' + clip(h.text.trim(), 14) + '」').join('、') + (plain.length > 5 ? '…' : '') + '）',
-        before: '以一般段落格式呈現', after: '套用「標題 1／標題 2…」樣式', fix: ok.length ? { paras: ok.map(x => ({ idx: x.idx, pPr: { pStyle: x.sid } })) } : null, safe: false, key: 'heading-nostyle',
-        reason: '使用 Word 的標題樣式，才能自動產生目錄並讓層級一致。套用後外觀會改用文件中「標題」樣式的設定，請確認後再套用。' + (ok.length < items.length ? '有些層級在文件中沒有對應的標題樣式，需在 Word 中自行設定。' : ''),
+        before: '以一般段落格式呈現', after: '套用「標題 1／標題 2…」樣式', fix: ok.length ? { paras: ok.map(x => ({ idx: x.idx, pPr: { pStyle: x.sid } })) } : null, safe: consistent, key: 'heading-nostyle',
+        reason: '使用 Word 的標題樣式，才能自動產生目錄並讓層級一致。' +
+          (consistent ? '文件中其他同級標題已經使用這個樣式，套用後外觀會和它們一致。' : '套用後外觀會改用文件中「標題」樣式的設定，請確認後再套用。') +
+          (ok.length < items.length ? '有些層級在文件中沒有對應的標題樣式，需在 Word 中自行設定。' : ''),
       });
     }
     // APA 英文標題格式（第 1–3 級）
@@ -1291,8 +1477,9 @@
         }
         const core = t.trim().replace(/\.$/, '');
         if (titleCase(core) !== core) {
-          add(ctx, 'heading', 'heading-case', { paraIdx: h.idx, title: '標題應使用每字大寫', before: core, after: titleCase(core), fix: paraFix(h.idx, [{ start: s, end: s + core.length, text: titleCase(core) }]), safe: false, pos: 0,
-            reason: 'APA 7：各級標題用每字大寫（Title Case）：重要單字字首大寫，三個字母以下的冠詞、連接詞、介系詞小寫。專有名詞請自行確認。' });
+          const sure = titleCaseSafe(core, titleCase(core));
+          add(ctx, 'heading', 'heading-case', { paraIdx: h.idx, title: '標題應使用每字大寫', before: core, after: titleCase(core), fix: paraFix(h.idx, [{ start: s, end: s + core.length, text: titleCase(core) }]), safe: sure, pos: 0,
+            reason: 'APA 7：各級標題用每字大寫（Title Case）：重要單字字首大寫，三個字母以下的冠詞、連接詞、介系詞小寫。' + (sure ? '' : '這一項會把可能是副詞或專有名詞的字（例如 Speaking Up 的 Up）改成小寫，請確認後再套用。') });
         }
       }
       if (lv > 3) {
@@ -1351,6 +1538,83 @@
     return { kind, n: lang === 'zh' ? zhNum(m[2]) : Number(m[2]), lang, label: m[1], title, sep: m[3], abbrev: /^Fig\.$/i.test(m[1]) };
   }
 
+  /** 表圖標題所占的段落：編號那一行，以及（編號行沒有標題時）緊接在後的標題行。dir='up' 時標題在圖上方，編號行可能在標題行之前。 */
+  function captionBlock(doc, c, dir, figBefore) {
+    const p = doc.paragraphs[c.idx];
+    if (!p) return null;
+    const titleLine = q => q && !q.inTable && q.kind !== 'heading' && !captionInfo(q) && q.text.trim().length <= 160 &&
+      !/[.。]$/.test(q.text.trim()) && !/^(?:Note|註|附註)\s*[.:：]/.test(q.text.trim());
+    if (dir === 'down') return c.title ? [c.idx] : (titleLine(doc.paragraphs[c.idx + 1]) ? [c.idx, c.idx + 1] : [c.idx]);
+    // 圖上方：編號行在 b-1（標題同一行），或編號行在 b-2、標題行在 b-1
+    if (c.idx === figBefore - 1) return [c.idx];
+    if (c.idx === figBefore - 2 && !c.title && titleLine(doc.paragraphs[c.idx + 1])) return [c.idx, c.idx + 1];
+    return null;
+  }
+
+  /** 中文數字（1–99）。 */
+  function zhNumeral(n) {
+    const d = '零一二三四五六七八九';
+    if (n < 10) return d[n];
+    const t = Math.floor(n / 10), u = n % 10;
+    return (t > 1 ? d[t] : '') + '十' + (u ? d[u] : '');
+  }
+
+  /** 依出現順序重新編號：修改標題中的編號與正文中提到舊編號的位置。編號有重複時回傳 null。 */
+  function renumberFix(ctx, list, mentions) {
+    if (!ctx.isDocx) return null;
+    const olds = list.map(c => c.n);
+    if (olds.some(n => n === null || n === undefined) || new Set(olds).size !== olds.length) return null;
+    const map = new Map(olds.map((n, i) => [n, i + 1]));
+    const paras = new Map();
+    const push = (idx, e) => { if (!paras.has(idx)) paras.set(idx, []); paras.get(idx).push(e); };
+    for (const c of list) {
+      if (map.get(c.n) === c.n) continue;
+      const t = ctx.doc.paragraphs[c.idx].text;
+      const lead = t.length - t.replace(/^\s+/, '').length;
+      const m = (c.lang === 'zh' ? CAP_ZH : CAP_EN).exec(t.trim());
+      if (!m) return null;
+      const ns = lead + t.trim().indexOf(m[2], m[1].length);
+      push(c.idx, { start: ns, end: ns + m[2].length, text: /^\d+$/.test(m[2]) ? String(map.get(c.n)) : zhNumeral(map.get(c.n)) });
+    }
+    let mentionEdits = 0;
+    const shifted = new Set();
+    for (const mm of mentions) {
+      if (map.has(mm.n)) {
+        if (map.get(mm.n) !== mm.n) { push(mm.idx, { start: mm.s, end: mm.e, text: String(map.get(mm.n)) }); mentionEdits++; }
+      } else if (list.length > 1 && [...map.values()].includes(mm.n)) {
+        // 正文寫的編號原本不存在，改號後會對應到某一個表圖（只有一個表圖時就是它，不另外提醒）
+        shifted.add(mm.n);
+      }
+    }
+    if (!paras.size) return null;
+    return { fix: { paras: [...paras].map(([idx, edits]) => ({ idx, edits })) }, map, mentionEdits, shifted: [...shifted] };
+  }
+
+  /** 英文表圖：「Figure 1. Title」拆成粗體的「Figure 1」與斜體、每字大寫的標題兩段。 */
+  function captionSplitFix(ctx, p, c) {
+    if (!ctx.isDocx) return null;
+    const t = p.text;
+    const s = t.length - t.replace(/^\s+/, '').length;
+    const tt = t.trim();
+    const m = CAP_EN.exec(tt);
+    if (!m || !m[4]) return null;
+    const numS = s + tt.indexOf(m[2], m[1].length), numE = numS + m[2].length;
+    const titleS = s + tt.length - m[4].length;
+    let titleE = s + tt.length;
+    if (t[titleE - 1] === '.') titleE--;
+    while (titleE > titleS && /\s/.test(t[titleE - 1])) titleE--;
+    if (titleE <= titleS || titleS <= numE) return null;
+    const title = t.slice(titleS, titleE);
+    const tc = titleCase(title);
+    const word = c.kind === 'table' ? 'Table' : 'Figure';
+    const noIndent = lineOffset(p, fontTw(ctx, p)) ? { ind: indSpec(ctx, p, { value: 0, unit: 'cm' }, 'first') } : undefined;
+    const a = { start: s, end: numE, styles: [{ start: s, end: numE, set: { b: true, i: false } }], pPr: noIndent };
+    if (c.abbrev || m[1] !== word) a.edits = [{ start: s, end: s + m[1].length, text: word }];
+    const bPiece = { start: titleS, end: titleE, styles: [{ start: titleS, end: titleE, set: { i: true, b: false } }], pPr: noIndent };
+    if (tc !== title) bPiece.edits = [{ start: titleS, end: titleE, text: tc }];
+    return { fix: { paras: [{ idx: p.idx, split: [a, bPiece] }] }, sure: titleCaseSafe(title, tc) };
+  }
+
   function checkFigures(ctx) {
     const doc = ctx.doc;
     const caps = [];
@@ -1368,8 +1632,10 @@
           add(ctx, 'figure', 'table-nocap', { paraIdx: anchor ? anchor.idx : null, title: '表格沒有表號與標題', pending: ['表號與標題'], key: 'table-nocap|' + t.index, pos: 0,
             reason: 'APA 7：每個表格上方有表號（Table 1／表 1）與標題。' });
         } else if (!above && below) {
-          add(ctx, 'figure', 'table-cap-below', { paraIdx: below.idx, title: '表標題應在表格上方', before: doc.paragraphs[below.idx].text.trim(), pos: 0,
-            reason: 'APA 7：表號與表標題放在表格上方。這需要移動段落，請在 Word 中調整。' });
+          const blk = below.idx === t.lastPara + 1 && t.xmlStart !== undefined ? captionBlock(doc, below, 'down') : null;
+          add(ctx, 'figure', 'table-cap-below', { paraIdx: below.idx, title: '表標題應在表格上方', before: doc.paragraphs[below.idx].text.trim(), after: '移到表格上方', pos: 0,
+            fix: blk ? { paras: blk.map(i => ({ idx: i, moveTo: t.xmlStart })) } : null, safe: !!blk,
+            reason: 'APA 7：表號與表標題放在表格上方。' + (blk ? '' : '表格與標題之間還有其他段落，請在 Word 中調整。') });
         }
         // 表格下方的註
         const np = doc.paragraphs[t.lastPara + 1];
@@ -1398,22 +1664,51 @@
           add(ctx, 'figure', 'figure-nocap', { paraIdx: near ? near.idx : null, title: '圖沒有圖號與標題', pending: ['圖號與標題'], key: 'figure-nocap|' + f.xmlStart, pos: 0,
             reason: 'APA 7：每張圖有圖號（Figure 1／圖 1）與標題。' + (R.figureCaption === 'above' ? 'APA 7 放在圖的上方。' : '依你的規範放在圖的下方。') });
         } else if (R.figureCaption === 'above' && !above && below) {
+          const blk = below.idx === b ? captionBlock(doc, below, 'down') : null;
           add(ctx, 'figure', 'figure-cap-place', { paraIdx: below.idx, title: '圖標題的位置', before: '圖號與標題在圖的下方', after: '移到圖的上方', pos: 0,
-            reason: 'APA 7：圖號與圖標題放在圖的上方（許多中文學位論文規定放在圖下方；若校系如此規定，請在規範設定中選擇「圖的下方」）。移動段落請在 Word 中調整。' });
+            fix: blk ? { paras: blk.map(i => ({ idx: i, moveTo: f.xmlStart })) } : null, safe: !!blk,
+            reason: 'APA 7：圖號與圖標題放在圖的上方（許多中文學位論文規定放在圖下方；若校系如此規定，請在規範設定中選擇「圖的下方」）。' + (blk ? '' : '圖與標題之間還有其他段落，請在 Word 中調整。') });
         } else if (R.figureCaption === 'below' && !below && above) {
-          add(ctx, 'figure', 'figure-cap-place', { paraIdx: above.idx, title: '圖標題的位置', before: '圖號與標題在圖的上方', after: '移到圖的下方', pos: 0, reason: '依你設定的規範，圖號與標題放在圖的下方。' });
+          const blk = captionBlock(doc, above, 'up', b);
+          add(ctx, 'figure', 'figure-cap-place', { paraIdx: above.idx, title: '圖標題的位置', before: '圖號與標題在圖的上方', after: '移到圖的下方', pos: 0,
+            fix: blk ? { paras: blk.map(i => ({ idx: i, moveTo: f.xmlEnd })) } : null, safe: !!blk,
+            reason: '依你設定的規範，圖號與標題放在圖的下方。' + (blk ? '' : '標題與圖之間還有其他段落，請在 Word 中調整。') });
+        }
+      }
+    }
+    // 正文中提到表圖編號的每一個位置（重新編號時一併修改）
+    const allMentions = { table: [], figure: [] };
+    for (const p of doc.paragraphs) {
+      if (p.kind !== 'body' || isCaption(p) || p.inTable) continue;
+      for (const re of [/\b(Tables?|Figures?|Figs?\.)\s+(\d+)((?:\s*(?:,|and|&|–|-|to)\s*\d+)*)/g, /(表|圖)\s*(\d+)((?:\s*[、與和及至到–-]\s*\d+)*)/g]) {
+        let m;
+        while ((m = re.exec(p.text))) {
+          const kind = /^(Table|表)/i.test(m[1]) ? 'table' : 'figure';
+          const n0 = m.index + m[0].indexOf(m[2], m[1].length);
+          allMentions[kind].push({ idx: p.idx, n: Number(m[2]), s: n0, e: n0 + m[2].length });
+          const base = m.index + m[0].length - m[3].length;
+          const dre = /\d+/g;
+          let d;
+          while ((d = dre.exec(m[3]))) allMentions[kind].push({ idx: p.idx, n: Number(d[0]), s: base + d.index, e: base + d.index + d[0].length });
         }
       }
     }
     // 編號連續
+    const renum = { table: null, figure: null };
     for (const kind of ['table', 'figure']) {
       const list = caps.filter(c => c.kind === kind);
       const nums = list.map(c => c.n);
       const okSeq = nums.every((n, i) => n === i + 1);
       if (list.length && !okSeq) {
-        add(ctx, 'figure', kind + '-number', { paraIdx: list[0].idx, title: (kind === 'table' ? '表' : '圖') + '的編號不連續', before: nums.map(n => (kind === 'table' ? '表 ' : '圖 ') + n).join('、'),
-          after: nums.map((n, i) => (kind === 'table' ? '表 ' : '圖 ') + (i + 1)).join('、'), key: kind + '-number|' + nums.join(','), pos: 0,
-          reason: 'APA 7：表與圖依在文中出現的順序，從 1 開始連續編號。改編號後也要一併修改正文中提到的編號。' });
+        const word = kind === 'table' ? '表' : '圖';
+        const rf = renumberFix(ctx, list, allMentions[kind]);
+        renum[kind] = rf;
+        add(ctx, 'figure', kind + '-number', { paraIdx: list[0].idx, title: word + '的編號不連續', before: nums.map(n => word + ' ' + n).join('、'),
+          after: nums.map((n, i) => word + ' ' + (i + 1)).join('、'), key: kind + '-number|' + nums.join(','), pos: 0, fix: rf ? rf.fix : null, safe: false,
+          reason: 'APA 7：表與圖依在文中出現的順序，從 1 開始連續編號。' +
+            (rf ? '加入修正版會依序改為' + word + ' 1、' + word + ' 2…，正文中提到的' + word + '號也一併改成新的編號（共 ' + rf.mentionEdits + ' 處）。' +
+              (rf.shifted.length ? '注意：正文原本寫的「' + rf.shifted.map(n => word + ' ' + n).join('、') + '」在改號後會對應到不同的' + word + '，請確認。' : '')
+              : '編號有重複，無法判斷正文指的是哪一個，請在 Word 中調整，並一併修改正文中提到的編號。') });
       }
     }
     // 正文提及
@@ -1436,14 +1731,19 @@
       const list = caps.filter(c => c.kind === kind);
       const nums = new Set(list.map(c => c.n));
       const word = kind === 'table' ? '表' : '圖';
+      const rf = renum[kind];
+      const viaRenum = '加入「' + word + '的編號不連續」這一項（重新編號）後，這一項也會一併解決。';
       for (const c of list) {
-        if (!mention[kind].has(c.n)) add(ctx, 'figure', kind + '-nomention', { paraIdx: c.idx, title: '正文沒有提到' + word + ' ' + c.n, before: doc.paragraphs[c.idx].text.trim(), pos: 0, key: kind + '-nomention|' + c.n,
-          reason: 'APA 7：每個表與圖都要在正文中提到（例如「如' + word + ' ' + c.n + '所示」「Table ' + c.n + ' shows…」），並放在第一次提到的位置之後。' });
+        if (mention[kind].has(c.n)) continue;
+        const solved = rf && rf.map.has(c.n) && mention[kind].has(rf.map.get(c.n)) && !rf.map.has(rf.map.get(c.n));
+        add(ctx, 'figure', kind + '-nomention', { paraIdx: c.idx, title: '正文沒有提到' + word + ' ' + c.n, before: doc.paragraphs[c.idx].text.trim(), pos: 0, key: kind + '-nomention|' + c.n,
+          reason: 'APA 7：每個表與圖都要在正文中提到（例如「如' + word + ' ' + c.n + '所示」「Table ' + c.n + ' shows…」），並放在第一次提到的位置之後。' + (solved ? viaRenum : '') });
       }
       for (const [n, mm] of mention[kind]) {
         if (!nums.has(n) && (list.length || (kind === 'table' ? (ctx.isDocx && (doc.docx.tables || []).length) : (ctx.isDocx && (doc.docx.figures || []).length)))) {
+          const solved = rf && [...rf.map.values()].includes(n);
           add(ctx, 'figure', kind + '-badmention', { paraIdx: mm.idx, title: '正文提到的' + word + '號不存在', before: mm.text, hl: [{ s: mm.s, e: mm.e }], pos: mm.s, key: kind + '-badmention|' + n,
-            reason: '正文提到「' + mm.text + '」，但文件中的' + word + '號是：' + (list.length ? list.map(c => word + ' ' + c.n).join('、') : '（沒有找到' + word + '標題）') + '。請確認編號。' });
+            reason: '正文提到「' + mm.text + '」，但文件中的' + word + '號是：' + (list.length ? list.map(c => word + ' ' + c.n).join('、') : '（沒有找到' + word + '標題）') + '。' + (solved ? viaRenum : '請確認編號。') });
         }
       }
     }
@@ -1455,8 +1755,11 @@
       const s = t.length - t.replace(/^\s+/, '').length;
       const word = c.kind === 'table' ? 'Table' : 'Figure';
       if (c.title) {
+        const sf = captionSplitFix(ctx, p, c);
         add(ctx, 'figure', 'caption-oneline', { paraIdx: c.idx, title: '表圖編號與標題應分兩行', before: t.trim(), after: word + ' ' + c.n + '（粗體）\n' + titleCase(c.title.replace(/[.]$/, '')) + '（斜體）', pos: 0,
-          reason: 'APA 7：第一行是粗體的「' + word + ' ' + c.n + '」，下一行是斜體、每字大寫的標題。需要拆成兩段，請在 Word 中調整。' });
+          fix: sf ? sf.fix : null, safe: !!(sf && sf.sure),
+          reason: 'APA 7：第一行是粗體的「' + word + ' ' + c.n + '」，下一行是斜體、每字大寫的標題。' +
+            (sf ? '加入修正版會把這段拆成兩段。' + (sf.sure ? '' : '標題的大小寫有可能是專有名詞的字，請確認後再套用。') : '這段的寫法無法自動拆段，請在 Word 中調整。') });
         continue;
       }
       const ed = [];
@@ -1482,8 +1785,9 @@
         }
         const core = tp.text.trim();
         if (titleCase(core) !== core) {
-          add(ctx, 'figure', 'caption-case', { paraIdx: tp.idx, title: word + ' 標題應使用每字大寫', before: core, after: titleCase(core), fix: paraFix(tp.idx, [{ start: ts, end: ts + core.length, text: titleCase(core) }]), safe: false, pos: 0,
-            reason: 'APA 7：表圖標題用每字大寫（Title Case）。專有名詞請自行確認。' });
+          const sure = titleCaseSafe(core, titleCase(core));
+          add(ctx, 'figure', 'caption-case', { paraIdx: tp.idx, title: word + ' 標題應使用每字大寫', before: core, after: titleCase(core), fix: paraFix(tp.idx, [{ start: ts, end: ts + core.length, text: titleCase(core) }]), safe: sure, pos: 0,
+            reason: 'APA 7：表圖標題用每字大寫（Title Case）。' + (sure ? '' : '這一項會把可能是副詞或專有名詞的字改成小寫，請確認後再套用。') });
         }
       }
     }
@@ -1524,7 +1828,7 @@
     out.push('封面依校系規範，不檢查。');
     out.push('第 4、5 級標題（與段落文字接在同一行）無法自動辨識。');
     if (ctx.rules.zhEmphasis === 'none') out.push('中文文獻的期刊名稱、書名強調方式（粗體或斜體）未檢查，可在規範設定中選擇。');
-    out.push('英文標題大小寫與標題樣式的建議需要你確認後才套用（專有名詞可能被判斷錯誤）。');
+    out.push('英文大小寫：只改冠詞、連接詞等不會判斷錯的字，或改成小寫的字在論文中都以小寫出現過時，直接修正；可能涉及專有名詞時列為「需確認後套用」。');
     out.push('參考文獻以文件中的文字為準：系統不查詢外部資料庫，不補寫缺少的作者、年份、頁碼或 DOI。');
     return out;
   }
@@ -1577,7 +1881,7 @@
   }
 
   const api = {
-    check, defaultRules, effectiveRules, titleCase, sentenceCase, looksTitleCase, parseParen, headingNumber, captionInfo, zhNum,
+    check, defaultRules, effectiveRules, titleCase, titleCaseSafe, sentenceCase, looksTitleCase, parseParen, headingNumber, captionInfo, zhNum, zhNumeral,
     issuesCsv, changeLogCsv, CATS, CAT_LABEL, MODE_LABEL, STATUS_LABEL,
   };
   TCC.apa = api;

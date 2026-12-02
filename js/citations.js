@@ -558,6 +558,7 @@
       if (sameAuthor.length) {
         rec.hint = '參考文獻有同作者不同年份：' + sameAuthor.map(x => entries[x.i].raw.slice(0, 60)).join('；');
         rec.kindOf = 'year';
+        rec.candidates = sameAuthor.map(x => x.i);
         sameAuthor.forEach(x => used.add(x.i));
       } else if (c.lang === 'en' && c.firstNorm && c.firstNorm.length >= 4) {
         const near = ekeys.map((k, i) => ({ k, i })).filter(x => x.k && x.k.lang === 'en' && x.k.yearBase === c.yearBase
@@ -565,6 +566,7 @@
         if (near.length) {
           rec.hint = '參考文獻有拼法相近的作者：' + near.map(x => entries[x.i].raw.slice(0, 60)).join('；') + '（請確認拼法）';
           rec.kindOf = 'spelling';
+          rec.candidates = near.map(x => x.i);
           near.forEach(x => used.add(x.i));
         }
       } else if (c.lang === 'zh' && c.first) {

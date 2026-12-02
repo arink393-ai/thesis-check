@@ -322,6 +322,7 @@ dialog::backdrop { background: rgba(15, 20, 22, .45); }
 .dlg.wide { max-height: 82vh; }
 .dlg-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+#confirm-msg { white-space: pre-line; }
 .dlg textarea, .dlg input[type=text] { width: 100%; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); }
 .preview-body, #info-body { overflow: auto; max-height: 68vh; }
 .pv-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }

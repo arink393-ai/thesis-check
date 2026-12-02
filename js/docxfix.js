@@ -302,8 +302,12 @@
     return x + d;
   }
 
+  // 拆段時，片段之間被刪掉的定位字元與換行可以一併移除（註腳參照等其他非文字內容仍不可刪）
+  const DROPPABLE = new Set(['w:tab', 'w:br', 'w:cr', 'w:noBreakHyphen']);
+
   /**
-   * 對一段套用修改：edits（以段落文字位置表示的取代）、styles（範圍內設定斜體／粗體）、pPr。
+   * 對一段套用修改：edits（以段落文字位置表示的取代）、styles（範圍內設定斜體／粗體；prio 較大的後套用）、pPr。
+   * ops.dropBreaks：純刪除的範圍可以包含定位字元與換行（拆段用）。
    * ctx：{ styles, pStyleId, text（預期的段落文字） }。回傳 { ok, xml, reason }。
    */
   function applyParagraphOps(pXml, ops, ctx) {
@@ -319,11 +323,17 @@
       const itemEdits = new Map(); // "ri:ii" → [{s,e,text}]
       for (const e of edits) {
         if (e.end > e.start) {
-          for (let x = e.start; x < e.end; x++) if (!model.chars[x] || !model.chars[x].editable) return { ok: false, reason: '修改範圍包含定位字元或註腳，未修改' };
+          for (let x = e.start; x < e.end; x++) {
+            const c = model.chars[x];
+            if (!c) return { ok: false, reason: '修改範圍超出段落文字，未修改' };
+            if (c.editable) continue;
+            if (!(ops.dropBreaks && e.text === '' && DROPPABLE.has(model.runs[c.ri].items[c.ii].name))) return { ok: false, reason: '修改範圍包含定位字元或註腳，未修改' };
+          }
           let first = true;
           for (let x = e.start; x < e.end;) {
             const c = model.chars[x];
             const it = model.runs[c.ri].items[c.ii];
+            if (!c.editable) { it.drop = true; x = it.charEnd; continue; }
             const localS = x - it.charStart;
             const localE = Math.min(e.end, it.charEnd) - it.charStart;
             const key = c.ri + ':' + c.ii;
@@ -352,8 +362,9 @@
         for (const x of list) t = t.slice(0, x.s) + x.text + t.slice(x.e);
         it.newText = t;
       }
-      // 2) 格式：以修改後的文字位置表示
-      const ranges = styles.map(s => ({ start: mapPos(s.start, edits, 'start'), end: mapPos(s.end, edits, 'end'), set: s.set }));
+      // 2) 格式：以修改後的文字位置表示（prio 小的先套用，相同時依原本順序）
+      const ranges = styles.map(s => ({ start: mapPos(s.start, edits, 'start'), end: mapPos(s.end, edits, 'end'), set: s.set, prio: s.prio || 0 }))
+        .sort((a, b) => a.prio - b.prio);
       let pos = 0;
       const changed = new Set();
       const newRuns = model.runs.map((run, ri) => {
@@ -363,6 +374,7 @@
           const text = it.newText !== undefined ? it.newText : it.text;
           if (it.newText !== undefined) touched = true;
           if (it.name !== 't') {
+            if (it.drop) { touched = true; return; }
             const st = it.text ? styleAt(ranges, pos) : {};
             pieces.push({ set: st, xml: it.xml });
             pos += it.text.length;
@@ -409,6 +421,158 @@
     const st = {};
     for (const r of ranges) if (x >= r.start && x < r.end) Object.assign(st, r.set);
     return st;
+  }
+
+  /* ---------------- 拆段 ---------------- */
+
+  function fldType(itemXml) { return getAttr(parseAttrs((/^<w:fldChar\b([^>]*)/.exec(itemXml) || [])[1] || ''), 'w:fldCharType'); }
+
+  /** 段落中每個欄位（fldChar begin…end）在文字中的範圍；begin 與 end 數目不符時回傳 null。 */
+  function fieldRanges(model) {
+    const out = [], stack = [];
+    let bad = false;
+    for (const r of model.runs) for (const it of r.items) {
+      if (it.name !== 'w:fldChar') continue;
+      const t = fldType(it.xml);
+      if (t === 'begin') stack.push(it.charStart);
+      else if (t === 'end') { if (!stack.length) { bad = true; continue; } out.push({ start: stack.pop(), end: it.charStart }); }
+    }
+    return bad || stack.length ? null : out;
+  }
+
+  /** 移除已經沒有文字的欄位（結果文字被拆到別的片段）與空的 fldSimple、超連結。 */
+  function dropEmptyFields(xml) {
+    const model = runModel(xml);
+    const stack = [];
+    const remove = new Set();
+    model.runs.forEach((r, ri) => {
+      for (const it of r.items) {
+        if (it.name === 'w:fldChar') {
+          const t = fldType(it.xml);
+          if (t === 'begin') stack.push({ first: ri, text: false });
+          else if (t === 'end' && stack.length) {
+            const g = stack.pop();
+            if (!g.text) for (let k = g.first; k <= ri; k++) remove.add(k);
+            else if (stack.length) stack[stack.length - 1].text = true;
+          }
+        } else if (it.text && stack.length) stack[stack.length - 1].text = true;
+      }
+    });
+    for (let ri = model.runs.length - 1; ri >= 0; ri--) if (remove.has(ri)) xml = xml.slice(0, model.runs[ri].start) + xml.slice(model.runs[ri].end);
+    const hasText = inner => /<w:t\b[^>]*>[^<]+<\/w:t>|<w:(tab|br|cr)\b/.test(inner);
+    xml = xml.replace(/<w:fldSimple\b[^>]*\/>/g, '').replace(/<w:fldSimple\b[^>]*>([\s\S]*?)<\/w:fldSimple>/g, (m, inner) => (hasText(inner) ? m : ''));
+    xml = xml.replace(/<w:hyperlink\b[^>]*>([\s\S]*?)<\/w:hyperlink>/g, (m, inner) => (/<w:r\b/.test(inner) ? m : ''));
+    return xml;
+  }
+
+  const SPLIT_BLOCKERS = /<w:(footnoteReference|endnoteReference|drawing|pict|object|commentReference|commentRangeStart|commentRangeEnd|ins|del|moveFrom|moveTo|sdt|smartTag|customXml|txbxContent|sym|ruby)\b/;
+
+  /**
+   * 把一段拆成幾段（例如表圖編號與標題分兩行、長引文改為區塊引文）。
+   * ops.split：[{ start, end, edits, styles, pPr }]，以原段落文字位置表示、依序且不重疊；片段之間的文字會刪除。
+   * ops.edits／styles／pPr：同一段其他修正的內容，依位置分配到各片段（跨越拆段位置的修改會讓整個拆段放棄）。
+   * 每個片段都以原段落為底、經 applyParagraphOps 產生並核對文字；第二段以後不重複書籤與段落 ID。
+   * 含註腳、圖片、註解、修訂記錄、內容控制項、分節符號或項目編號的段落不拆。回傳 { ok, xml, count, reason }。
+   */
+  function splitParagraph(pXml, ops, ctx) {
+    ctx = ctx || {};
+    const fail = reason => ({ ok: false, reason });
+    if (SPLIT_BLOCKERS.test(pXml)) return fail('段落含有註腳、圖片、註解或修訂記錄，無法安全拆段，未修改');
+    const pPr = getChild(pXml, 'w:pPr') || '';
+    if (/<w:sectPr\b/.test(pPr)) return fail('段落含有分節符號，無法安全拆段，未修改');
+    if (/<w:numPr\b/.test(pPr)) return fail('段落有項目編號，無法安全拆段，未修改');
+    const model = runModel(pXml, ctx);
+    const text = model.text;
+    if (ctx.text !== undefined && text !== String(ctx.text).replace(NBSP_RE, ' ')) return fail('段落結構與擷取的文字對不上，未修改');
+    const pieces = (ops.split || []).filter(x => x.end > x.start).slice().sort((a, b) => a.start - b.start);
+    if (!pieces.length || pieces[pieces.length - 1].end > text.length) return fail('拆段位置不正確，未修改');
+    for (let i = 1; i < pieces.length; i++) if (pieces[i].start < pieces[i - 1].end) return fail('拆段範圍重疊，未修改');
+    const fields = fieldRanges(model);
+    if (!fields) return fail('段落中的欄位不完整，無法安全拆段，未修改');
+    const cuts = [];
+    for (const pc of pieces) cuts.push(pc.start, pc.end);
+    if (fields.some(f => cuts.some(c => f.start < c && c < f.end))) return fail('拆段位置落在欄位（例如自動編號）中間，未修改');
+    // 其他修正依位置分配；完全落在被刪除範圍的修改不需要套用
+    const assigned = pieces.map(() => []);
+    for (const e of (ops.edits || [])) {
+      const k = pieces.findIndex(pc => pc.start <= e.start && e.end <= pc.end);
+      if (k >= 0) { assigned[k].push(e); continue; }
+      if (pieces.some(pc => e.start < pc.end && pc.start < e.end)) return fail('其他修正跨越拆段的位置，未修改');
+    }
+    const out = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const pc = pieces[i];
+      const edits = assigned[i].concat(pc.edits || []);
+      if (pc.start > 0) edits.push({ start: 0, end: pc.start, text: '' });
+      if (pc.end < text.length) edits.push({ start: pc.end, end: text.length, text: '' });
+      const styles = (ops.styles || []).map(s => ({ start: Math.max(s.start, pc.start), end: Math.min(s.end, pc.end), set: s.set, prio: s.prio }))
+        .filter(s => s.end > s.start).concat(pc.styles || []);
+      // 片段自己的縮排整組取代其他修正的縮排（例如區塊引文：左縮排、第一行不縮排；字元單位的首行縮排不能殘留）
+      const pp = Object.assign({}, ops.pPr || {});
+      for (const [k, v] of Object.entries(pc.pPr || {})) pp[k] = k === 'spacing' && pp[k] ? Object.assign({}, pp[k], v) : v;
+      const r = applyParagraphOps(pXml, { edits, styles, pPr: pp, dropBreaks: true }, ctx);
+      if (!r.ok) return r;
+      let x = dropEmptyFields(r.xml);
+      if (out.length) {
+        x = x.replace(/<w:bookmark(?:Start|End)\b[^>]*?\/>/g, '');
+        x = x.replace(/^<w:p\b[^>]*>/, m => m.replace(/\s+w14:(?:paraId|textId)="[^"]*"/g, ''));
+      }
+      if (!runModel(x, ctx).text.trim()) continue;
+      out.push(x);
+    }
+    if (!out.length) return fail('拆段後沒有文字，未修改');
+    return { ok: true, xml: out.join(''), count: out.length };
+  }
+
+  /* ---------------- 頁首／頁尾中的頁碼 ---------------- */
+
+  const isPageInstr = s => /^\s*PAGE(?:\s|\\|$)/i.test(s);
+  const PAGE_DECOR = /[\s\-–—_~·•|()（）.]|第|頁|page/gi;
+
+  /**
+   * 移除頁首或頁尾中的頁碼欄位（PAGE）。只處理直接放在頁首／頁尾中的段落或內容控制項（Word「插入頁碼」的格式），
+   * 而且該段除了頁碼只剩空白或「第　頁」「- -」之類的裝飾；其他情況（還有校名、其他欄位、表格或文字方塊）回傳失敗。
+   */
+  function stripPageField(partXml) {
+    const fail = reason => ({ ok: false, reason });
+    const root = /<w:(hdr|ftr)\b[^>]*>/.exec(partXml);
+    if (!root) return fail('頁首頁尾的結構無法辨識');
+    const close = partXml.lastIndexOf('</w:' + root[1] + '>');
+    if (close < 0) return fail('頁首頁尾的結構無法辨識');
+    const kids = children(partXml, root.index + root[0].length, close);
+    let xml = partXml;
+    let n = 0;
+    for (const k of kids.slice().reverse()) {
+      if (k.name !== 'w:p' && k.name !== 'w:sdt') continue;
+      const el = partXml.slice(k.start, k.end);
+      const instrs = [];
+      el.replace(/<w:instrText\b[^>]*>([^<]*)<\/w:instrText>/g, (m, t) => { instrs.push(decode(t)); return m; });
+      el.replace(/<w:fldSimple\b[^>]*?w:instr="([^"]*)"/g, (m, t) => { instrs.push(decode(t)); return m; });
+      if (!instrs.some(isPageInstr)) continue;
+      if (instrs.some(x => !isPageInstr(x))) return fail('頁碼所在的段落還有其他欄位');
+      if (/<w:(tbl|txbxContent|drawing|pict)\b/.test(el)) return fail('頁碼放在表格、文字方塊或圖形中');
+      const paras = k.name === 'w:p' ? [el] : (el.match(/<w:p\b[\s\S]*?<\/w:p>/g) || []);
+      let rest = '';
+      for (const px of paras) {
+        const noSimple = px.replace(/<w:fldSimple\b[^>]*\/>|<w:fldSimple\b[^>]*>[\s\S]*?<\/w:fldSimple>/g, '');
+        const m = runModel(noSimple);
+        const fr = fieldRanges(m);
+        if (!fr) return fail('頁碼欄位不完整');
+        let t = m.text;
+        for (const f of fr.slice().sort((a, b) => b.start - a.start)) t = t.slice(0, f.start) + t.slice(f.end);
+        rest += t;
+      }
+      if (rest.replace(PAGE_DECOR, '')) return fail('頁碼所在的段落還有其他文字');
+      // 只留下段落格式，讓頁首／頁尾保持有效（至少一個段落）
+      const first = /^<w:p\b[^>]*>/.exec(paras[0] || '');
+      const keepPPr = paras[0] ? (getChild(paras[0], 'w:pPr') || '') : '';
+      const empty = (first ? first[0] : '<w:p>') + keepPPr + '</w:p>';
+      xml = xml.slice(0, k.start) + empty + xml.slice(k.end);
+      n++;
+    }
+    if (!n) return fail('找不到頁碼欄位');
+    if (/<w:instrText\b[^>]*>\s*PAGE(?:\s|\\|<)/i.test(xml) || /w:instr="\s*PAGE(?:\s|\\|")/i.test(xml)) return fail('頁碼放在表格、文字方塊或其他無法處理的位置');
+    return { ok: true, xml };
   }
 
   /* ---------------- 節：邊界、頁首／頁尾 ---------------- */
@@ -472,7 +636,8 @@
 
   const api = {
     elementEnd, children, splitContainer, getChild, setChild, parseAttrs, attrsXml, buildInd, buildSpacing, applyPPr, runModel,
-    applyParagraphOps, mapPos, findSectPrs, setMargins, addHdrFtrRef, pageNumberPart, rPrWith, PPR_ORDER, RPR_ORDER, SECT_ORDER, escText, decode,
+    applyParagraphOps, splitParagraph, fieldRanges, dropEmptyFields, stripPageField, mapPos, findSectPrs, setMargins, addHdrFtrRef, pageNumberPart,
+    rPrWith, PPR_ORDER, RPR_ORDER, SECT_ORDER, escText, decode,
   };
   TCC.docxfix = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

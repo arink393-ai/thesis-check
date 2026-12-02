@@ -291,7 +291,7 @@ async function phase3() {
   ok(has('cite-order', x => x.after === '(Lindqvist, 2019; Okafor & Lindqvist, 2020)'), 'C 引註：排序修正一併套用 & 的修正');
   ok(has('cite-suffix', x => x.mode === 'manual' && x.pending.includes('a／b 標記')), 'C 引註：同作者同年份缺 a／b 時列為待確認，不代為判斷');
   ok(has('cite-etal-form') && has('cite-page', x => x.after === '(Harper, 2018, p. 113)') && has('cite-page', x => x.after === '(Harper, 2018, p. 114)'), 'C 引註：et al. 與頁碼寫法');
-  ok(has('cite-two-etal', x => x.mode === 'review' && x.after === '(Okafor & Lindqvist, 2020)'), 'C 引註：兩位作者誤用 et al.（第二作者取自參考文獻，需確認）');
+  ok(has('cite-two-etal', x => x.mode === 'auto' && x.after === '(Okafor & Lindqvist, 2020)'), 'C 引註：兩位作者誤用 et al.（參考文獻中只有一筆對應條目，第二作者直接取自該條目）');
   ok(has('cite-personal', x => x.pending.includes('通訊日期')) && !has('cross-missing', x => /Brennan/.test(x.before)), 'C 引註：個人通訊只要求日期，不要求列入參考文獻');
   ok(!r.issues.some(x => x.cat === 'cite' && /Lindqvist, 2019a; Wong/.test(x.before || '')) && !r.issues.some(x => x.code === 'block-indent'), 'C：寫法正確的引註與區塊引文縮排不會被列出');
   ok(has('quote-period') && has('quote-page', x => x.pending.includes('頁碼')) && has('quote-nocite') && has('quote-long'), 'C 直接引語：句點位置、缺頁碼、缺引註、40 字以上');
@@ -299,12 +299,20 @@ async function phase3() {
   ok(has('ref-hanging', x => x.count === 11) && has('ref-order', x => x.fix && x.fix.reorder && x.fix.reorder.length), 'C 參考文獻：凸排與排序（可一鍵修正）');
   ok(has('ref-doi', x => x.after === 'https://doi.org/10.5555/jcls.2018.112') && has('ref-retrieved') && has('ref-end-period') && has('ref-dash') && has('ref-pp') && has('ref-vol-space') && has('ref-amp', x => x.after.startsWith('Okafor, N., & Lindqvist')), 'C 參考文獻：DOI、Retrieved from、句點、破折號、pp.、卷期、& 寫法');
   ok(has('ref-italic', x => /Journal of Classroom Language Studies, 7/.test(x.after)) && has('ref-italic', x => /Motivation in the language classroom/.test(x.before)) && has('ref-italic', x => x.before === 'Speaking anxiety in junior high classrooms'), 'C 參考文獻：期刊名與卷數、書名、學位論文題目斜體（不含方括號說明）');
-  ok(has('ref-title-case', x => x.mode === 'review'), 'C 參考文獻：句首大寫的建議需確認後套用');
+  ok(has('ref-title-case', x => x.mode === 'auto' && x.after === 'Sustaining motivation in adolescent language learners'), 'C 參考文獻：句首大寫（改成小寫的字在論文中都以小寫出現過，直接修正）');
   ok(!has('ref-missing', x => /Okafor/.test(x.before)) && has('ref-missing', x => /Adams/.test(x.before) && x.pending.some(p => /資料庫/.test(p))), 'C 參考文獻：依類型標示缺少的資訊（不誤報）');
   ok(has('cross-year', x => /Morales, 2016/.test(x.before)) && has('cross-missing', x => /Nguyen/.test(x.before)) && has('cross-uncited', x => /Smith/.test(x.before)) && has('cross-personal'), 'C 雙向核對：年份不一致、缺條目、未引用、個人通訊列入參考文獻');
+  ok(has('cross-year', x => x.mode === 'review' && x.after === '(Morales, 2015)') && has('cross-uncited', x => x.mode === 'review' && x.fix.paras[0].remove) && has('cross-personal', x => x.mode === 'auto' && x.fix.paras[0].remove) &&
+    has('cross-missing', x => x.mode === 'manual' && !x.fix) && has('cite-personal', x => /Brennan, K\. \(2024\)/.test(x.reason)),
+    'C 雙向核對：年份依唯一的參考文獻條目修正（需確認）、未引用的條目可刪除（需確認）、個人通訊條目直接刪除並在文內引註提示原本的日期；缺條目不代填');
   ok(['margins', 'line-spacing', 'para-spacing', 'first-indent', 'align', 'ref-newpage'].every(k => has(k, x => x.mode === 'auto')) && has('page-number', x => x.fix && x.fix.pageNumber), 'C 版面：邊界、行距、段距、首行縮排、對齊、參考文獻換頁、頁碼');
-  ok(has('heading-format', x => /共 6 個/.test(x.loc)) && has('heading-nostyle', x => x.mode === 'review') && has('heading-period') && has('heading-case', x => x.after === 'Instruments and Procedure') && has('heading-skip') && has('ref-heading-text'), 'C 標題：APA 第 1–3 級格式、標題樣式、句點、大小寫、跳級、References');
-  ok(['caption-number', 'caption-title', 'table-note', 'table-badmention', 'figure-cap-place', 'figure-nomention', 'caption-oneline'].every(k => has(k)) && has('caption-case', x => x.mode === 'review'), 'C 表與圖：編號與標題格式、表註、正文提及、圖標題位置');
+  ok(has('heading-format', x => /共 6 個/.test(x.loc)) && has('heading-nostyle', x => x.mode === 'auto') && has('heading-period') && has('heading-case', x => x.after === 'Instruments and Procedure' && x.mode === 'auto') && has('heading-skip', x => x.mode === 'review' && x.after === '改為第 2 級') && has('ref-heading-text'), 'C 標題：APA 第 1–3 級格式、標題樣式（其他同級標題已用同一樣式，直接套用）、句點、大小寫、跳級（可提升一級，需確認）、References');
+  ok(['caption-number', 'caption-title', 'table-note', 'table-badmention', 'figure-nomention'].every(k => has(k)) && has('caption-case', x => x.mode === 'auto') &&
+    has('figure-cap-place', x => x.mode === 'auto' && x.fix.paras.every(q => q.moveTo !== undefined)) && has('caption-oneline', x => x.mode === 'auto' && x.fix.paras[0].split.length === 2) &&
+    has('quote-long', x => x.mode === 'review' && x.fix.paras[0].split.length === 2), 'C 表與圖、長引文：圖標題移到圖上方、編號與標題拆兩行（直接修正）；長引文拆成區塊引文（需確認）');
+  ok(APA.titleCaseSafe('Instruments And Procedure', 'Instruments and Procedure') && APA.titleCaseSafe('participant background by class', 'Participant Background by Class') &&
+    !APA.titleCaseSafe('Speaking Up In Class', APA.titleCase('Speaking Up In Class')) && !APA.titleCaseSafe('Tanaka et al. Revisited', APA.titleCase('Tanaka et al. Revisited')),
+    'APA：每字大寫只改確定的虛詞時直接修正；Up、In 這類可能是副詞的字需要確認');
 
   // 一鍵套用全部可確定的修正 → 匯出 → 重新擷取
   const auto = r.issues.filter(x => x.mode === 'auto');
@@ -313,7 +321,13 @@ async function phase3() {
   const c2 = await reload(out.bytes, 'c2.docx');
   const r2 = APA.check(c2, {});
   ok(!r2.issues.some(x => x.mode === 'auto'), 'C 匯出：重新檢查後沒有剩下可一鍵修正的問題', r2.issues.filter(x => x.mode === 'auto').map(x => x.code).join(','));
-  ok(c2.paragraphs.length === c.paragraphs.length && c2.docx.tables.length === 1 && c2.docx.figures.length === 1, 'C 匯出：段落、表格與圖片都保留');
+  ok(c2.paragraphs.length === c.paragraphs.length + 1 - 1 && c2.docx.tables.length === 1 && c2.docx.figures.length === 1, 'C 匯出：段落、表格與圖片都保留（圖標題拆成兩段 +1、個人通訊條目刪除 −1）');
+  const fig2 = c2.docx.figures[0];
+  const capA = c2.paragraphs[fig2.before - 2], capB = c2.paragraphs[fig2.before - 1];
+  const fmt = (p, k) => p.segs.filter(g => g[k]).map(g => p.text.slice(g.start, g.end)).join('');
+  ok(capA.text === 'Figure 1' && fmt(capA, 'b') === 'Figure 1' && capB.text === 'Research Framework' && fmt(capB, 'i') === 'Research Framework' && !fmt(capB, 'b'),
+    'C 匯出：圖號與標題拆成兩段（粗體「Figure 1」、斜體標題）並移到圖的上方', capA.text + ' / ' + capB.text);
+  ok(!c2.refEntries.some(e => /Brennan/.test(e.raw)) && c2.refEntries.some(e => /Smith/.test(e.raw)), 'C 匯出：個人通訊條目已刪除；未引用的條目（需確認）沒有加入就不刪除');
   const t2 = i => c2.paragraphs[i].text;
   const i7 = byStart('Previous studies').idx, i10 = byStart('The purpose of this study').idx, iq = c.paragraphs.find(p => p.blockQuote).idx;
   ok(t2(i7).includes('(Adams, 2016; Harper, 2018; Wong, 2019)') && t2(i7).includes('(Tanaka et al., 2017)') && t2(i10).includes('(Lindqvist, 2019; Okafor & Lindqvist, 2020)'), 'C 匯出：引註修正後的文字正確');
@@ -351,7 +365,10 @@ async function phase3() {
   const hasA = (code, pred) => ra.issues.find(x => x.code === code && (!pred || pred(x)));
   ok(hasA('cite-amp', x => x.after === '（Okafor & Lindqvist, 2020）') && hasA('quote-page') && hasA('quote-nocite') && hasA('cross-missing', x => /吳美玲/.test(x.before)) && hasA('cross-uncited', x => /黃淑芬/.test(x.before)), 'A：引註、直接引語與雙向核對');
   ok(hasA('ref-doi') && hasA('ref-dash', x => x.after === '41–58') && hasA('ref-hanging', x => x.count === 5) && !hasA('ref-order'), 'A：中文參考文獻（中文在前、依筆畫）與格式');
-  ok(hasA('page-number-place', x => x.mode === 'manual') && hasA('first-indent', x => x.before === '首行縮排 2 字元') && hasA('line-spacing', x => /1\.5/.test(x.before)), 'A：依 APA 版面列出差異；已有頁尾頁碼時不自動加頁首');
+  ok(hasA('page-number-place', x => x.mode === 'review' && x.fix.pageNumber.moveFrom[0] === 'word/footer1.xml') && hasA('first-indent', x => x.before === '首行縮排 2 字元') && hasA('line-spacing', x => /1\.5/.test(x.before)), 'A：依 APA 版面列出差異；頁碼在頁尾時可移到頁首右側（需確認）');
+  ok(hasA('ref-title-case', x => x.mode === 'review' && /Adolescent/.test(x.reason)) && hasA('figure-number', x => x.mode === 'review') && hasA('figure-badmention', x => /一併解決/.test(x.reason)) &&
+    hasA('figure-nomention', x => /一併解決/.test(x.reason)) && hasA('heading-skip', x => x.mode === 'manual') && hasA('figure-cap-place', x => x.mode === 'auto'),
+    'A：句首大寫無法確定的字列出來（需確認）；圖重新編號（需確認）可一併解決正文提及；中文編號標題跳級不自動調整');
   ok(hasA('figure-badmention', x => x.before === '圖 1') && hasA('figure-number') && hasA('figure-cap-place') && hasA('heading-skip'), 'A：圖號、正文提及、圖標題位置與標題跳級');
   const school = { basis: 'school', margins: { top: 2.54, bottom: 2.54, left: 3.17, right: 2.54 }, lineSpacing: 1.5, firstIndent: { value: 2, unit: 'char' }, hanging: { value: 2, unit: 'char' }, blockIndent: { value: 2, unit: 'char' },
     paraSpacing: 0, align: 'both', pageNumber: 'footer-center', figureCaption: 'below', zhEmphasis: 'italic' };
@@ -391,6 +408,86 @@ async function phase3() {
   ok(csv.split('\n')[0].includes('原始寫法') && csv.includes('https://doi.org/10.5555/jcls.2018.112'), 'APA 問題清單 CSV');
   const log = APA.changeLogCsv(auto.map(x => ({ issue: x, ok: true, at: Date.now() })), [{ at: Date.now(), mode: '自行改寫', location: '第 8 段', before: 'a', after: 'b', ai: false }]);
   ok(log.includes('已套用') && log.includes('段落改寫'), 'APA 變更紀錄 CSV（含段落改寫）');
+}
+
+// 系統修正擴充：拆段、移動段落、刪除條目、移動頁碼、重新編號
+async function systemFixes() {
+  const APA = T.apa, FX = T.docxfix, DW = T.docxwriter;
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+  const textOf = x => FX.runModel(x).text;
+  const paras = x => x.match(/<w:p\b[\s\S]*?<\/w:p>/g) || [];
+  // 拆段：fldSimple 自動編號、書籤、定位字元
+  const p1 = '<w:p w14:paraId="1A2B3C4D"><w:pPr><w:ind w:firstLine="720"/></w:pPr><w:bookmarkStart w:id="0" w:name="_Ref1"/><w:r><w:t xml:space="preserve">Figure </w:t></w:r>' +
+    '<w:fldSimple w:instr=" SEQ Figure \\* ARABIC "><w:r><w:t>1</w:t></w:r></w:fldSimple><w:bookmarkEnd w:id="0"/><w:r><w:t>.</w:t></w:r><w:r><w:tab/><w:t>Research framework</w:t></w:r></w:p>';
+  const t1 = textOf(p1);
+  const s1 = FX.splitParagraph(p1, { split: [{ start: 0, end: 8, styles: [{ start: 0, end: 8, set: { b: true } }] }, { start: 10, end: t1.length, edits: [{ start: 10, end: t1.length, text: 'Research Framework' }], styles: [{ start: 10, end: t1.length, set: { i: true } }] }] }, { text: t1 });
+  const ps1 = s1.ok ? paras(s1.xml) : [];
+  ok(t1 === 'Figure 1.\tResearch framework' && s1.ok && ps1.length === 2 && textOf(ps1[0]) === 'Figure 1' && textOf(ps1[1]) === 'Research Framework' &&
+    /fldSimple/.test(ps1[0]) && !/fldSimple|bookmark|paraId/.test(ps1[1]) && /<w:b\/>/.test(ps1[0]) && /<w:i\/>/.test(ps1[1]) && /w14:paraId/.test(ps1[0]),
+    '拆段：自動編號欄位與書籤留在第一段，第二段不重複；片段之間的定位字元一併移除', s1.reason || (s1.xml || '').slice(0, 300));
+  // 拆段：複雜欄位（fldChar）的結果被拆到另一段時，整組欄位移除
+  const p2 = '<w:p><w:r><w:t xml:space="preserve">Table </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> SEQ Table </w:instrText></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>12</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve">: Scores by group</w:t></w:r></w:p>';
+  const t2 = textOf(p2);
+  const s2 = FX.splitParagraph(p2, { split: [{ start: 0, end: 8 }, { start: 10, end: t2.length }] }, { text: t2 });
+  const ps2 = s2.ok ? paras(s2.xml) : [];
+  ok(s2.ok && /instrText/.test(ps2[0]) && !/fldChar|instrText/.test(ps2[1]) && textOf(ps2[1]) === 'Scores by group', '拆段：複雜欄位只留在含編號的那一段', s2.reason);
+  ok(!FX.splitParagraph(p2, { split: [{ start: 0, end: 7 }, { start: 7, end: t2.length }] }, { text: t2 }).ok, '安全：拆段位置落在欄位結果中間時不拆');
+  const fnA = await H.load(A + '草稿_國中英語學習動機研究.docx', 'draft');
+  const pf = fnA.paragraphs.find(p => p.text.includes('[註1]'));
+  ok(!FX.splitParagraph(fnA.docx.documentXml.slice(pf.xmlStart, pf.xmlEnd), { split: [{ start: 0, end: 5 }, { start: 6, end: pf.text.length }] }, { text: pf.text }).ok, '安全：含註腳參照的段落不拆');
+  // 拆三段：區塊引文後的文字另起一段、第一行不縮排
+  const p3 = '<w:p><w:pPr><w:ind w:firstLineChars="200" w:firstLine="480"/></w:pPr><w:r><w:t xml:space="preserve">Lead: "Quoted text" (p. 5). After text.</w:t></w:r></w:p>';
+  const t3 = textOf(p3);
+  const q0 = t3.indexOf('"'), q1 = t3.indexOf('"', q0 + 1), c1 = t3.indexOf(')') + 1, a0 = t3.indexOf('After');
+  const s3 = FX.splitParagraph(p3, { split: [{ start: 0, end: q0 - 1 }, { start: q0 + 1, end: c1, edits: [{ start: q1, end: q1 + 1, text: '.' }], pPr: { ind: { left: 720, firstLine: 0, zero: ['w:firstLineChars'] } } },
+    { start: a0, end: t3.length, pPr: { ind: { firstLine: 0, zero: ['w:firstLineChars'] } } }] }, { text: t3 });
+  const ps3 = s3.ok ? paras(s3.xml) : [];
+  ok(s3.ok && ps3.map(textOf).join('|') === 'Lead:|Quoted text. (p. 5)|After text.' && /w:left="720"/.test(ps3[1]) && /w:firstLineChars="0"/.test(ps3[2]) && !/w:firstLineChars="200"/.test(ps3[2]),
+    '拆段：引文前、區塊引文、引文後三段，縮排各自設定（字元單位的首行縮排不殘留）', s3.reason || ps3.map(textOf).join('|'));
+  // 頁尾頁碼移除
+  const ftr = b => '<?xml version="1.0"?><w:ftr ' + W + '>' + b + '</w:ftr>';
+  const pageRuns = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+  const f1 = FX.stripPageField(ftr('<w:p><w:pPr><w:jc w:val="center"/></w:pPr>' + pageRuns + '</w:p>'));
+  const f2 = FX.stripPageField(ftr('<w:p><w:r><w:t xml:space="preserve">第 </w:t></w:r>' + pageRuns + '<w:r><w:t xml:space="preserve"> 頁</w:t></w:r></w:p>'));
+  const f3 = FX.stripPageField(ftr('<w:p><w:r><w:t xml:space="preserve">國立臺灣科技大學 </w:t></w:r>' + pageRuns + '</w:p>'));
+  const f4 = FX.stripPageField(ftr('<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Page Numbers (Bottom of Page)"/></w:docPartObj></w:sdtPr><w:sdtContent><w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p></w:sdtContent></w:sdt>'));
+  const f5 = FX.stripPageField(ftr('<w:tbl><w:tr><w:tc><w:p>' + pageRuns + '</w:p></w:tc></w:tr></w:tbl><w:p/>'));
+  ok(f1.ok && !/instrText|PAGE/.test(f1.xml) && /w:jc w:val="center"/.test(f1.xml) && f2.ok && !/第|頁/.test(f2.xml) && !f3.ok && f4.ok && !/sdt|PAGE/.test(f4.xml) && !f5.ok,
+    '頁碼：只有頁碼（或「第　頁」）的頁尾段落可以移除；還有校名、或放在表格中時放棄', [f1, f2, f3, f4, f5].map(x => x.ok ? 'ok' : x.reason).join(' / '));
+  // 情境 C：可一鍵修正與需確認的修正全部套用
+  const c = await H.load(path.join(H.ROOT, 'test-docs/scenario-C-apa/draft_apa_check_thesis.docx'), 'draft');
+  const r = APA.check(c, {});
+  const n = k => r.issues.filter(x => x.mode === k).length;
+  ok(r.issues.length === 65 && n('auto') === 50 && n('review') === 4 && n('manual') === 11, 'C：65 項中可一鍵修正 50、需確認後套用 4、需人工確認 11', 'auto ' + n('auto') + ' review ' + n('review') + ' manual ' + n('manual'));
+  const sel = r.issues.filter(x => x.mode !== 'manual');
+  const out = await DW.exportDocx(c, new Map(), { fixes: sel.map(x => ({ id: x.id, fix: x.fix })) });
+  ok([...out.outcome.values()].every(o => o.ok), 'C 全部系統修正：都安全套用', [...out.outcome].filter(([, o]) => !o.ok).map(([k, o]) => k + ' ' + o.reason).join('；'));
+  const c3 = await reload(out.bytes, 'c3.docx');
+  const r3 = APA.check(c3, {});
+  ok(r3.issues.length === 10 && r3.issues.every(x => x.mode === 'manual'), 'C 全部系統修正：重新檢查剩 10 項，都是需要補資料的人工項目', r3.issues.map(x => x.code).join(','));
+  const lead = c3.paragraphs.find(p => p.text === 'Okafor and Lindqvist (2020) put it this way:');
+  const block = lead && c3.paragraphs[lead.idx + 1];
+  ok(block && block.blockQuote && /before the teacher sees it\. \(p\. 52\)$/.test(block.text) && !/["“”]/.test(block.text) && block.eff.ind.left === 720, 'C 全部系統修正：長引文拆成區塊引文（去引號、句點在頁碼前、左縮排）', block && block.text.slice(-60));
+  const sf = c3.paragraphs.find(p => p.text === 'Speaking Frequency');
+  ok(sf.heading.level === 2 && sf.styleId === 'Heading2' && !fmt3(sf, 'i') && c3.paragraphs.some(p => /\(Morales, 2015\)/.test(p.text)) && !c3.refEntries.some(e => /Smith|Brennan/.test(e.raw)),
+    'C 全部系統修正：跳級標題提升為第 2 級（粗體、非斜體）、引註年份依參考文獻修正、刪除未引用與個人通訊條目');
+  const z3 = T.zip.readZip(out.bytes);
+  const xmlErr = xmlWellFormed(await Promise.all(z3.names.filter(nm => /\.(xml|rels)$/.test(nm)).map(nm => T.zip.getText(z3, nm))));
+  ok(!xmlErr, 'C 全部系統修正：所有 XML 格式正確', xmlErr);
+  // 情境 A：頁碼移到頁首、圖重新編號並移到圖上方、刪除未引用條目
+  const ra = APA.check(fnA, {});
+  const outA = await DW.exportDocx(fnA, new Map(), { fixes: ra.issues.filter(x => x.mode !== 'manual').map(x => ({ id: x.id, fix: x.fix })) });
+  ok([...outA.outcome.values()].every(o => o.ok), 'A 全部系統修正：都安全套用', [...outA.outcome].filter(([, o]) => !o.ok).map(([k, o]) => k + ' ' + o.reason).join('；'));
+  const a3 = await reload(outA.bytes, 'a3.docx');
+  const ra3 = APA.check(a3, {});
+  const zA = T.zip.readZip(outA.bytes);
+  const footer = await T.zip.getText(zA, 'word/footer1.xml');
+  const figA = a3.docx.figures[0];
+  ok(ra3.issues.length === 8 && ra3.issues.every(x => x.mode === 'manual') && !/PAGE/.test(footer) && a3.docx.headerFooter.some(h => h.kind === 'header' && h.hasPage && h.jc === 'right') &&
+    a3.paragraphs[figA.before - 1].text === '圖 1　研究架構' && !ra3.issues.some(x => /^figure-/.test(x.code)) && !a3.refEntries.some(e => /黃淑芬/.test(e.raw)) && a3.footnotes.size === 1,
+    'A 全部系統修正：頁碼從頁尾移到頁首右側、圖改為圖 1 並移到圖上方、刪除未引用條目，剩 8 項人工項目；註腳保留', ra3.issues.map(x => x.code).join(','));
+  function fmt3(p, k) { return p.segs.filter(g => g[k]).map(g => p.text.slice(g.start, g.end)).join(''); }
 }
 
 // 上傳：草稿與引用文獻全文放在同一處，自動分辨哪一份是草稿
@@ -435,7 +532,7 @@ async function uploadRoles() {
 
 (async () => {
   const t0 = Date.now();
-  for (const [name, fn] of [['單元測試', unit], ['情境 A', scenarioA], ['情境 B', scenarioB], ['第二階段', phase2], ['舊式 PDF', legacyPdf], ['第三階段 APA', phase3], ['上傳自動分辨', uploadRoles]]) {
+  for (const [name, fn] of [['單元測試', unit], ['情境 A', scenarioA], ['情境 B', scenarioB], ['第二階段', phase2], ['舊式 PDF', legacyPdf], ['第三階段 APA', phase3], ['APA 系統修正', systemFixes], ['上傳自動分辨', uploadRoles]]) {
     try { await fn(); } catch (e) { fail++; failures.push(name + ' 發生例外：' + (e && e.stack || e)); }
   }
   console.log('\n通過 ' + pass + ' 項，失敗 ' + fail + ' 項（' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒）');

@@ -78,15 +78,27 @@
     const r = A().result;
     const c = counts(r.issues);
     const autoOpen = r.issues.filter(it => it.mode === 'auto' && it.exportable && statusOf(it) === 'open').length;
+    const reviewOpen = r.issues.filter(it => it.mode === 'review' && it.exportable && statusOf(it) === 'open').length;
     const autoAll = r.issues.filter(it => it.mode === 'auto').length;
     const queued = r.issues.filter(it => statusOf(it) === 'queued').length;
     const isDocx = st.draft.format === 'docx' && !!st.draft.docx;
     const applied = appliedCount();
     // 還沒有要寫進修正版的內容時，主要按鈕是「全部加入修正版」；有內容之後才換成「匯出」
     const hasChanges = queued > 0 || applied > 0;
-    // 沒有可加入的一鍵修正時不顯示按鈕，改用一句話說明原因與下一步
-    const autoNote = isDocx && !autoOpen ? '<p class="note">' + (autoAll ? '可一鍵修正的項目都已處理' : '這份檔案沒有可一鍵修正的項目') +
-      (c.open ? '；' + (autoAll ? '剩下的 ' : '') + c.open + ' 個問題需要逐項確認，請看下方清單。' : '。') + '</p>' : '';
+    // 一鍵修正都處理完後，用一句話說明剩下的問題：系統能改但要你看過的，以及要你補資料的
+    let autoNote = '';
+    if (isDocx && !autoOpen) {
+      autoNote = (autoAll ? '可一鍵修正的項目都已處理' : '這份檔案沒有可一鍵修正的項目') + '。';
+      if (c.open) {
+        const rv = '系統可以修正，但可能判斷錯誤，看過後可以一起加入';
+        const mn = '需要你補資料或自行判斷（例如 DOI、頁碼、漏掉的文獻），系統不會代填';
+        if (c.review && c.manual) autoNote += '剩下 ' + c.open + ' 項：' + c.review + ' 項' + rv + '；' + c.manual + ' 項' + mn + '。';
+        else if (c.review) autoNote += '剩下 ' + c.open + ' 項' + rv + '。';
+        else autoNote += '剩下 ' + c.open + ' 項都' + mn + '。';
+        autoNote += '詳見下方清單。';
+      }
+      autoNote = '<p class="note">' + autoNote + '</p>';
+    }
     const ex = A().lastExport;
     $('#apa-final').innerHTML =
       '<div class="apa-two">' + simBox() +
@@ -98,6 +110,7 @@
       '<div class="export-row">' +
       '<button type="button" class="btn small" data-a="recheck">重新檢查</button>' +
       (isDocx ? (autoOpen ? '<button type="button" class="btn small' + (hasChanges ? '' : ' primary') + '" data-a="queue-auto">全部加入修正版（可一鍵修正 ' + autoOpen + ' 項）</button>' : '') +
+        (reviewOpen && !autoOpen ? '<button type="button" class="btn small" data-a="queue-review">需確認的 ' + reviewOpen + ' 項也加入</button>' : '') +
         '<button type="button" class="btn small' + (hasChanges ? ' primary' : '') + '" data-a="export-docx">匯出 APA 修正版 DOCX' + (queued ? '（' + queued + ' 項修正）' : '') + '</button>' +
         '<button type="button" class="btn small" data-a="export-log"' + (ex ? '' : ' disabled') + '>匯出變更紀錄 CSV</button>' : '') +
       '<button type="button" class="btn small" data-a="export-issues">匯出問題清單 CSV</button></div>' + autoNote +
@@ -331,6 +344,20 @@
         let n = 0;
         for (const it of a.result.issues) if (it.mode === 'auto' && it.exportable && statusOf(it) === 'open') { setStatus(it.fp, 'queued'); n++; }
         ctx.toast('已把 ' + n + ' 項可一鍵修正加入修正版。按「匯出 APA 修正版 DOCX」時才會寫進新檔，原檔不變。');
+        refresh();
+        break;
+      }
+      case 'queue-review': {
+        const list = a.result.issues.filter(it => it.mode === 'review' && it.exportable && statusOf(it) === 'open');
+        if (!list.length) break;
+        const groups = new Map();
+        for (const it of list) groups.set(it.title, (groups.get(it.title) || 0) + 1);
+        const lines = [...groups].map(([t, n]) => '・' + t + (n > 1 ? '（' + n + ' 項）' : ''));
+        const ok = await ctx.confirmBox('這 ' + list.length + ' 項系統可以修正，但可能判斷錯誤：\n' + lines.join('\n') +
+          '\n\n建議先在下方清單看過每一項的「建議修改」。加入後，匯出時會一起寫進修正版；原檔不會被修改，每一項修改都會列在變更紀錄 CSV。', '全部加入', '先逐項看');
+        if (!ok) break;
+        for (const it of list) setStatus(it.fp, 'queued');
+        ctx.toast('已把 ' + list.length + ' 項需確認的修正加入修正版。匯出後請在 Word 中看一下這些地方。');
         refresh();
         break;
       }

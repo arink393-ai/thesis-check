@@ -116,22 +116,37 @@
   }
 
   /**
-   * 合併多個 APA 修正（每個 fix：{ paras:[{idx, edits, styles, pPr}], margins, pageNumber, reorder }）。
+   * 合併多個 APA 修正。每個 fix：{ paras:[{idx, edits, styles, pPr, split, remove, moveTo}], margins, pageNumber, reorder }。
+   * split：把這段拆成幾段；remove：刪除這段（例如不該列入的參考文獻）；moveTo：把這段移到文件 XML 的某個位置（例如圖的上方）。
    * 同一段的文字修改若互相重疊：範圍大的優先，被它完全包含的視為已涵蓋，部分重疊的放棄並記錄原因。
    */
   function mergeFixes(list) {
     const paras = new Map();
     const outcome = new Map();
     let margins = null, pageNumber = null;
+    const pageNumberIds = [];
     const reorder = new Map();
+    const remove = new Map();
+    const moves = new Map();
     const allEdits = [];
+    const failed = (id, reason) => outcome.set(id, { ok: false, reason });
     for (const item of list) {
       const f = item.fix || {};
       outcome.set(item.id, { ok: true, reason: '' });
       for (const p of (f.paras || [])) {
+        if (p.remove) { if (!remove.has(p.idx)) remove.set(p.idx, item.id); continue; }
+        if (p.moveTo !== undefined) {
+          const m = moves.get(p.idx);
+          if (m && m.at !== p.moveTo) failed(item.id, '和其他修正要移動同一段到不同位置，未套用');
+          else if (!m) moves.set(p.idx, { at: p.moveTo, id: item.id });
+        }
         if (!paras.has(p.idx)) paras.set(p.idx, { edits: [], styles: [], pPr: {}, ids: new Set() });
         const t = paras.get(p.idx);
         t.ids.add(item.id);
+        if (p.split) {
+          if (t.split) failed(item.id, '和同一段的其他拆段修正衝突，未套用');
+          else t.split = { pieces: p.split, id: item.id };
+        }
         for (const e of (p.edits || [])) allEdits.push({ idx: p.idx, e, id: item.id });
         for (const s of (p.styles || [])) t.styles.push(s);
         if (p.pPr) {
@@ -142,7 +157,7 @@
         }
       }
       if (f.margins) margins = Object.assign({}, margins || {}, f.margins);
-      if (f.pageNumber) pageNumber = f.pageNumber;
+      if (f.pageNumber) { pageNumber = f.pageNumber; pageNumberIds.push(item.id); }
       if (f.reorder) for (const [slot, src] of f.reorder) reorder.set(slot, src);
     }
     allEdits.sort((a, b) => (b.e.end - b.e.start) - (a.e.end - a.e.start));
@@ -153,7 +168,7 @@
       const inside = clash.start <= x.e.start && x.e.end <= clash.end;
       if (!inside) outcome.set(x.id, { ok: false, reason: '和同一段的其他修正重疊，未套用' });
     }
-    return { paras, outcome, margins, pageNumber, reorder };
+    return { paras, outcome, margins, pageNumber, pageNumberIds, reorder, remove, moves };
   }
 
   async function addPart(d, rels, ct, kind, xml, additions) {
@@ -192,9 +207,23 @@
     const date = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     const newComments = [];
     const plan = mergeFixes(opts.fixes || []);
+    const fail = (id, reason) => { if (plan.outcome.get(id) && plan.outcome.get(id).ok) plan.outcome.set(id, { ok: false, reason }); };
+    const byIdx = new Map(draft.paragraphs.map(p => [p.idx, p]));
+    // 刪除段落：含分節符號的段落不刪（否則會改變版面）
+    for (const [idx, id] of [...plan.remove]) {
+      const p = byIdx.get(idx);
+      if (!p || p.xmlStart === undefined || /<w:sectPr\b/.test(xml.slice(p.xmlStart, p.xmlEnd))) { plan.remove.delete(idx); fail(id, '這段含有分節符號或無法定位，未刪除'); }
+    }
+    // 移動段落：目的地必須在段落之間（例如圖片段落的前後），不能落在其他段落裡
+    for (const [idx, mv] of [...plan.moves]) {
+      const p = byIdx.get(idx);
+      const bad = !p || p.xmlStart === undefined || plan.remove.has(idx) || draft.paragraphs.some(q => q.xmlStart !== undefined && q.xmlStart < mv.at && mv.at < q.xmlEnd);
+      if (bad) { plan.moves.delete(idx); fail(mv.id, '無法確定段落要移到的位置，未移動'); }
+    }
     const newXml = new Map();
     let changed = 0;
     for (const p of draft.paragraphs) {
+      if (plan.remove.has(p.idx)) continue;
       const w = work ? work.get(p.idx) : null;
       const notes = opts.notes ? (opts.notes.get(p.idx) || []).filter(Boolean) : [];
       const replace = w && w.status === 'applied' && typeof w.text === 'string' && w.text !== p.text;
@@ -205,30 +234,68 @@
       if (replace) changed++;
       if (ops) {
         if (!FX) throw new Error('缺少 docxfix 模組');
-        const r = FX.applyParagraphOps(px, ops, { styles: d.styles, pStyleId: p.styleId, text: replace ? w.text : p.text });
+        const fx = { styles: d.styles, pStyleId: p.styleId, text: replace ? w.text : p.text };
+        let r = null;
+        if (ops.split) {
+          r = FX.splitParagraph(px, Object.assign({}, ops, { split: ops.split.pieces }), fx);
+          // 拆段失敗時，只放棄拆段這一項，同一段的其他修正照常套用
+          if (!r.ok) { fail(ops.split.id, r.reason); r = null; }
+        }
+        if (!r) {
+          const rest = Object.assign({}, ops, { split: null });
+          r = FX.applyParagraphOps(px, rest, fx);
+          if (!r.ok) for (const id of ops.ids) fail(id, r.reason);
+        }
         if (r.ok) px = r.xml;
-        else for (const id of ops.ids) if (plan.outcome.get(id).ok) plan.outcome.set(id, { ok: false, reason: r.reason });
       }
       if (notes.length) { const id = nextId++; newComments.push(commentXml(id, notes.join('\n'), author, date)); px = addComment(px, id); }
       newXml.set(p.idx, px);
     }
-    // 依段落順序組回文件（參考文獻重新排序時，交換段落位置）
+    // 依段落順序組回文件：參考文獻重新排序時交換段落位置；刪除的段落不輸出；移動的段落改在目的地輸出
+    const contentOf = idx => { const q = byIdx.get(idx); return newXml.has(idx) ? newXml.get(idx) : xml.slice(q.xmlStart, q.xmlEnd); };
+    const insertAt = new Map();
+    for (const [idx, mv] of plan.moves) { if (!insertAt.has(mv.at)) insertAt.set(mv.at, []); insertAt.get(mv.at).push(idx); }
+    for (const list of insertAt.values()) list.sort((a, b) => a - b);
+    const offsets = [...insertAt.keys()].sort((a, b) => a - b);
+    let oi = 0;
+    const copyGap = (from, to) => {
+      let s = '', pos = from;
+      while (oi < offsets.length && offsets[oi] <= to) {
+        const at = Math.max(offsets[oi], from);
+        s += xml.slice(pos, at) + insertAt.get(offsets[oi]).map(contentOf).join('');
+        pos = at;
+        oi++;
+      }
+      return s + xml.slice(pos, to);
+    };
     let out = '';
     let cur = 0;
     for (const p of draft.paragraphs) {
       if (p.xmlStart === undefined || p.xmlEnd === undefined) continue;
-      const src = plan.reorder.has(p.idx) ? draft.paragraphs[plan.reorder.get(p.idx)] : p;
-      out += xml.slice(cur, p.xmlStart) + (newXml.has(src.idx) ? newXml.get(src.idx) : xml.slice(src.xmlStart, src.xmlEnd));
+      const src = plan.reorder.has(p.idx) ? byIdx.get(plan.reorder.get(p.idx)) : p;
+      out += copyGap(cur, p.xmlStart) + (plan.remove.has(src.idx) || plan.moves.has(src.idx) ? '' : contentOf(src.idx));
       cur = p.xmlEnd;
     }
-    xml = out + xml.slice(cur);
+    xml = out + copyGap(cur, xml.length);
     if (plan.margins) xml = FX.setMargins(xml, plan.margins);
     const replacements = new Map();
     const additions = new Map();
     const relsPath = 'word/_rels/document.xml.rels';
     const rels = { text: (await zip.getText(d.zip, relsPath)) || '', changed: false };
     const ct = { text: (await zip.getText(d.zip, '[Content_Types].xml')) || '', changed: false };
-    if (plan.pageNumber && rels.text && ct.text) {
+    let pageOk = !!(plan.pageNumber && rels.text && ct.text);
+    // 移動頁碼：先移除原本頁首或頁尾中的頁碼欄位，全部成功才加入新的頁碼
+    if (pageOk && plan.pageNumber.moveFrom) {
+      const stripped = new Map();
+      for (const path of plan.pageNumber.moveFrom) {
+        const part = await zip.getText(d.zip, path);
+        const r = part ? FX.stripPageField(part) : { ok: false, reason: '找不到頁首頁尾檔案' };
+        if (!r.ok) { pageOk = false; for (const id of plan.pageNumberIds) fail(id, '原本的頁碼無法安全移除（' + r.reason + '），未移動'); break; }
+        stripped.set(path, r.xml);
+      }
+      if (pageOk) for (const [path, x] of stripped) replacements.set(path, x);
+    }
+    if (pageOk) {
       const rid = await addPart(d, rels, ct, plan.pageNumber.kind, FX.pageNumberPart(plan.pageNumber.kind, plan.pageNumber.jc || 'right'), additions);
       xml = FX.addHdrFtrRef(xml, 0, plan.pageNumber.kind, rid);
       if (!/<w:document\b[^>]*\bxmlns:r=/.test(xml)) xml = xml.replace(/<w:document\b/, '<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"');
